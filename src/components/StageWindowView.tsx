@@ -52,6 +52,43 @@ export const StageWindowView: React.FC<StageWindowViewProps> = memo(
       window.addEventListener('mouseup', handleUp);
     };
 
+    // Media windows NEVER render macOS titlebars or window chrome (CapCut-style full bleed)
+    if (win.type === 'media') {
+      return (
+        <div
+          ref={elRef}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect(win.id);
+          }}
+          className="absolute inset-0 w-full h-full bg-black flex items-center justify-center z-10"
+        >
+          {win.media?.url ? (
+            win.media.kind === 'video' ? (
+              <video
+                src={win.media.url}
+                muted
+                loop
+                autoPlay
+                playsInline
+                className="w-full h-full object-contain"
+                style={{ transform: `scale(${win.mediaScale})` }}
+              />
+            ) : (
+              <img
+                src={win.media.url}
+                alt={win.media.name}
+                className="w-full h-full object-contain"
+                style={{ transform: `scale(${win.mediaScale})` }}
+              />
+            )
+          ) : (
+            <div className="text-xs text-zinc-500">Drop video or click Record Screen</div>
+          )}
+        </div>
+      );
+    }
+
     const isRetro = settings.osTheme === 'Retro';
     const radius = win.fullscreen ? 0 : win.cornerRadius;
 

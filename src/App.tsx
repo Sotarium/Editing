@@ -60,7 +60,7 @@ import { TimelinePanel } from './components/TimelinePanel';
 import { ProjectsModal, ProjectSettingsModal, RenderModal, TourModal } from './components/Modals';
 import { playSfx } from './utils/sfx';
 
-const STORAGE_KEY = 'screenplay_local_projects_v3';
+const STORAGE_KEY = 'screenplay_local_projects_v4';
 
 export function App() {
   const [projects, setProjects] = useState<ScreenPlayProject[]>(() => {
@@ -587,6 +587,29 @@ export function App() {
           project.canvas.shadows.opacity / 100
         })`;
 
+  const hasFullscreenMedia = visibleWindows.some((w) => w.type === 'media');
+  const activeMediaWin = visibleWindows.find((w) => w.type === 'media');
+  const mainVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const v = mainVideoRef.current;
+    if (!v) return;
+    v.muted = muted;
+    if (isPlaying && v.paused) {
+      v.play().catch(() => {});
+    } else if (!isPlaying && !v.paused) {
+      v.pause();
+    }
+  }, [isPlaying, muted, activeMediaWin?.id]);
+
+  useEffect(() => {
+    const v = mainVideoRef.current;
+    if (!v || isPlaying) return;
+    if (Math.abs(v.currentTime - currentTime) > 0.15) {
+      v.currentTime = currentTime;
+    }
+  }, [currentTime, isPlaying]);
+
   const selectedWindow = project.windows.find((w) => w.id === selectedWindowId) || null;
   const selectedCursor = project.cursorActions.find((c) => c.id === selectedCursorId) || null;
 
@@ -1039,29 +1062,73 @@ export function App() {
                 </div>
               </div>
 
-              {/* Virtual Desktop Canvas */}
+              {/* Virtual Desktop / CapCut Fullscreen Canvas */}
               <div
                 className="relative overflow-hidden shadow-2xl"
-                style={{
-                  aspectRatio: `${project.canvas.width} / ${project.canvas.height}`,
-                  height: project.canvas.height >= project.canvas.width ? '88%' : 'auto',
-                  width: project.canvas.width > project.canvas.height ? '90%' : 'auto',
-                  maxHeight: '90%',
-                  maxWidth: '94%',
-                  backgroundColor: project.canvas.wallpaper.color,
-                  backgroundImage: project.canvas.wallpaper.imageUrl
-                    ? `url(${project.canvas.wallpaper.imageUrl})`
-                    : 'radial-gradient(circle at 50% 35%, rgba(255,255,255,0.04), transparent 70%)',
-                  backgroundSize: 'cover',
-                  transform: `scale3d(${(stageScalePct / 100) * effectiveZoom}, ${
-                    (stageScalePct / 100) * effectiveZoom
-                  }, 1)`,
-                  transformOrigin: `${effectiveX}% ${effectiveY}%`,
-                  outline: cameraBoundsShown ? '1px solid rgba(255,255,255,0.08)' : 'none',
-                  willChange: 'transform',
-                }}
+                style={
+                  hasFullscreenMedia
+                    ? {
+                        width: '100%',
+                        height: '100%',
+                        backgroundColor: '#000000',
+                        transform: `scale3d(${(stageScalePct / 100) * effectiveZoom}, ${
+                          (stageScalePct / 100) * effectiveZoom
+                        }, 1)`,
+                        transformOrigin: `${effectiveX}% ${effectiveY}%`,
+                        willChange: 'transform',
+                      }
+                    : {
+                        aspectRatio: `${project.canvas.width} / ${project.canvas.height}`,
+                        height: project.canvas.height >= project.canvas.width ? '88%' : 'auto',
+                        width: project.canvas.width > project.canvas.height ? '90%' : 'auto',
+                        maxHeight: '90%',
+                        maxWidth: '94%',
+                        backgroundColor: project.canvas.wallpaper.color,
+                        backgroundImage: project.canvas.wallpaper.imageUrl
+                          ? `url(${project.canvas.wallpaper.imageUrl})`
+                          : 'radial-gradient(circle at 50% 35%, rgba(255,255,255,0.04), transparent 70%)',
+                        backgroundSize: 'cover',
+                        transform: `scale3d(${(stageScalePct / 100) * effectiveZoom}, ${
+                          (stageScalePct / 100) * effectiveZoom
+                        }, 1)`,
+                        transformOrigin: `${effectiveX}% ${effectiveY}%`,
+                        outline: cameraBoundsShown ? '1px solid rgba(255,255,255,0.08)' : 'none',
+                        willChange: 'transform',
+                      }
+                }
               >
-                {project.canvas.wallpaper.videoUrl && (
+                {activeMediaWin?.media?.url && (
+                  activeMediaWin.media.kind === 'video' ? (
+                    <video
+                      ref={mainVideoRef}
+                      src={activeMediaWin.media.url}
+                      playsInline
+                      loop={loop}
+                      muted={muted}
+                      onLoadedMetadata={(e) => {
+                        const d = e.currentTarget.duration;
+                        if (d && Number.isFinite(d)) {
+                          updateProject((p) => ({
+                            ...p,
+                            duration: Number(d.toFixed(2)),
+                            windows: p.windows.map((w) =>
+                              w.id === activeMediaWin.id ? { ...w, endTime: Number(d.toFixed(2)) } : w
+                            ),
+                          }), false);
+                        }
+                      }}
+                      className="absolute inset-0 w-full h-full object-contain bg-black"
+                    />
+                  ) : (
+                    <img
+                      src={activeMediaWin.media.url}
+                      alt={activeMediaWin.media.name}
+                      className="absolute inset-0 w-full h-full object-contain bg-black"
+                    />
+                  )
+                )}
+
+                {!hasFullscreenMedia && project.canvas.wallpaper.videoUrl && (
                   <video
                     src={project.canvas.wallpaper.videoUrl}
                     autoPlay
@@ -1078,18 +1145,20 @@ export function App() {
                   </div>
                 )}
 
-                {/* Active Stage Windows */}
-                {visibleWindows.map((win) => (
-                  <StageWindowView
-                    key={win.id}
-                    win={win}
-                    selected={win.id === selectedWindowId}
-                    settings={project.settings}
-                    shadowCss={windowShadowCss}
-                    onSelect={handleSelectWindow}
-                    onCommitMove={handleCommitWindowMove}
-                  />
-                ))}
+                {/* Active Stage Windows (non-media overlays only when full-bleed media active) */}
+                {visibleWindows
+                  .filter((w) => w.type !== 'media')
+                  .map((win) => (
+                    <StageWindowView
+                      key={win.id}
+                      win={win}
+                      selected={win.id === selectedWindowId}
+                      settings={project.settings}
+                      shadowCss={windowShadowCss}
+                      onSelect={handleSelectWindow}
+                      onCommitMove={handleCommitWindowMove}
+                    />
+                  ))}
 
                 {/* Purple Cursor Path Overlay matching ScreenPlay */}
                 {selectedCursor && (
