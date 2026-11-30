@@ -215,7 +215,7 @@ export const DEFAULT_CANVAS: CanvasConfig = {
     opacity: 38,
   },
   taskbar: {
-    show: true,
+    show: false,
     scale: 1,
     iconMargin: 14,
     lift: 0,
@@ -366,18 +366,6 @@ export function createWindowPreset(type: StageWindow['type'], zIndex = 2, startT
 }
 
 export function createInitialProject(): ScreenPlayProject {
-  const codeWin = createWindowPreset('code', 1, 0);
-  const msgWin = createWindowPreset('messaging', 2, 0.5);
-  msgWin.x = 50;
-  msgWin.y = 49;
-  msgWin.width = 24;
-  msgWin.height = 56;
-  const figmaWin = createWindowPreset('figma', 3, 1.0);
-  figmaWin.x = 50;
-  figmaWin.y = 48;
-  figmaWin.width = 46;
-  figmaWin.height = 30;
-
   return {
     id: 'proj-default',
     name: 'New Project',
@@ -385,40 +373,12 @@ export function createInitialProject(): ScreenPlayProject {
     duration: 10,
     canvas: structuredClone(DEFAULT_CANVAS),
     settings: structuredClone(DEFAULT_SETTINGS),
-    windows: [codeWin, msgWin, figmaWin],
-    cursorActions: [
-      {
-        id: 'cur-1',
-        type: 'Path',
-        start: 0.15,
-        length: 3.0,
-        shape: 'Ellipse',
-        easePct: 25,
-        centerX: 50,
-        centerY: 50,
-        width: 20,
-        height: 12,
-        rotation: 0,
-        cursorGlyph: 'Default',
-        travelAuto: 0,
-        approachPreset: 'Smooth',
-        inPct: 65,
-        outPct: 65,
-        cubicBezier: 'cubic-bezier(0.65, 0, 0.35, 1)',
-        overridden: true,
-      },
-    ],
+    windows: [],
+    cursorActions: [],
     cameraKeyframes: [],
     audioClips: [],
     subtitles: [],
-    mediaPool: [
-      { id: 'mp-1', name: 'Code snippet take', category: 'Recordings', kind: 'scene', duration: 5, windowType: 'code', onTimeline: true },
-      { id: 'mp-2', name: 'Messaging take · hey, are you t...', category: 'Recordings', kind: 'scene', duration: 3, windowType: 'messaging', onTimeline: true },
-      { id: 'mp-3', name: 'Text box take', category: 'Recordings', kind: 'scene', duration: 3, windowType: 'textbox', onTimeline: false },
-      { id: 'mp-4', name: 'Figma take · Home', category: 'Recordings', kind: 'scene', duration: 4, windowType: 'figma', onTimeline: true },
-      { id: 'mp-5', name: 'Lottie take · Orb Pulse', category: 'Recordings', kind: 'scene', duration: 3, windowType: 'lottie', onTimeline: false },
-      { id: 'mp-6', name: 'Notifications take', category: 'Recordings', kind: 'scene', duration: 3, windowType: 'notifications', onTimeline: false },
-    ],
+    mediaPool: [],
   };
 }
 

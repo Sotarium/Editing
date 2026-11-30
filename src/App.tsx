@@ -37,6 +37,7 @@ import {
   Video,
   AppWindow,
   RotateCw,
+  Upload,
 } from 'lucide-react';
 import {
   createInitialProject,
@@ -59,7 +60,7 @@ import { TimelinePanel } from './components/TimelinePanel';
 import { ProjectsModal, ProjectSettingsModal, RenderModal, TourModal } from './components/Modals';
 import { playSfx } from './utils/sfx';
 
-const STORAGE_KEY = 'screenplay_local_projects_v2';
+const STORAGE_KEY = 'screenplay_local_projects_v3';
 
 export function App() {
   const [projects, setProjects] = useState<ScreenPlayProject[]>(() => {
@@ -93,11 +94,11 @@ export function App() {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showRenderModal, setShowRenderModal] = useState(false);
 
-  const [inspectorMode, setInspectorMode] = useState<'canvas' | 'window' | 'cursor' | 'ai'>('cursor');
-  const [selectedWindowId, setSelectedWindowId] = useState<string | null>(project.windows[2]?.id || null);
-  const [selectedCursorId, setSelectedCursorId] = useState<string | null>(project.cursorActions[0]?.id || null);
+  const [inspectorMode, setInspectorMode] = useState<'canvas' | 'window' | 'cursor' | 'ai'>('canvas');
+  const [selectedWindowId, setSelectedWindowId] = useState<string | null>(null);
+  const [selectedCursorId, setSelectedCursorId] = useState<string | null>(null);
 
-  const [currentTime, setCurrentTime] = useState(3.0);
+  const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [loop, setLoop] = useState(true);
   const [muted, setMuted] = useState(false);
@@ -114,7 +115,7 @@ export function App() {
   const [showAddWindowMenu, setShowAddWindowMenu] = useState(false);
   const [showAddCursorMenu, setShowAddCursorMenu] = useState(false);
   const [poolOpen, setPoolOpen] = useState(true);
-  const [powerBinOpen, setPowerBinOpen] = useState(false);
+  const [powerBinOpen, setPowerBinOpen] = useState(true);
 
   const [isRecordingScreen, setIsRecordingScreen] = useState(false);
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
@@ -777,131 +778,110 @@ export function App() {
         {/* Left + Center Column */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
           <div className="flex-1 flex gap-2 min-h-0 pb-2">
-            {/* Left Sidebar: Media pool */}
-            <aside className="w-60 shrink-0 sp-panel flex flex-col overflow-hidden">
-              <div className="p-2.5 border-b border-white/[0.06] flex items-center justify-between">
-                <button
-                  onClick={() => setPoolOpen((o) => !o)}
-                  className="flex items-center gap-1.5 text-xs font-medium cursor-pointer"
-                >
-                  {poolOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                  <span>Media pool</span>
-                  <span className="text-zinc-500 text-[11px]">{project.mediaPool.length}</span>
-                </button>
-                <div className="flex items-center gap-1 text-zinc-400">
-                  <label className="p-1 rounded hover:text-white cursor-pointer" title="Import files">
-                    <FolderPlus className="w-3.5 h-3.5" />
-                    <input
-                      type="file"
-                      multiple
-                      accept="video/*,image/*,audio/*"
-                      className="hidden"
-                      onChange={(e) => handleImportMediaFiles(e.target.files, 'Imported')}
-                    />
-                  </label>
-                  <button className="p-1 rounded hover:text-white cursor-pointer" title="Paste">
-                    <ClipboardPaste className="w-3.5 h-3.5" />
-                  </button>
+            {/* Left Sidebar: Separate Media pool + Power Bin cards matching ScreenPlay */}
+            <aside className="w-60 shrink-0 flex flex-col gap-2 min-h-0 overflow-y-auto">
+              {/* Media Pool Card */}
+              <div className="sp-panel flex flex-col overflow-hidden shrink-0">
+                <div className="p-2.5 flex items-center justify-between">
                   <button
-                    onClick={handleRecordScreen}
-                    className={`p-1 rounded hover:text-white cursor-pointer ${
-                      isRecordingScreen ? 'text-rose-400 animate-pulse' : ''
-                    }`}
-                    title="Record screen"
+                    onClick={() => setPoolOpen((o) => !o)}
+                    className="flex items-center gap-1.5 text-xs font-medium cursor-pointer"
                   >
-                    <Disc className="w-3.5 h-3.5" />
+                    {poolOpen ? <ChevronDown className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />}
+                    <span>Media pool</span>
+                    <span className="text-zinc-500 text-[11px]">{project.mediaPool.length}</span>
                   </button>
+                  <div className="flex items-center gap-1 text-zinc-400">
+                    <label className="p-1 rounded hover:text-white cursor-pointer" title="Import files">
+                      <FolderPlus className="w-3.5 h-3.5" />
+                      <input
+                        type="file"
+                        multiple
+                        accept="video/*,image/*,audio/*"
+                        className="hidden"
+                        onChange={(e) => handleImportMediaFiles(e.target.files, 'Imported')}
+                      />
+                    </label>
+                    <button className="p-1 rounded hover:text-white cursor-pointer" title="Paste">
+                      <ClipboardPaste className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={handleRecordScreen}
+                      className={`p-1 rounded hover:text-white cursor-pointer ${
+                        isRecordingScreen ? 'text-rose-400 animate-pulse' : ''
+                      }`}
+                      title="Record screen"
+                    >
+                      <Disc className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
+
+                {poolOpen && (
+                  <div className="px-2.5 pb-2.5 flex flex-col gap-2">
+                    {project.mediaPool.length === 0 ? (
+                      <label className="py-5 px-3 rounded-xl border border-white/[0.06] bg-[#16171c] hover:border-white/15 flex flex-col items-center justify-center gap-2 text-center cursor-pointer">
+                        <Upload className="w-4 h-4 text-zinc-400" />
+                        <span className="text-[11px] text-zinc-400 leading-snug">
+                          Drop videos, images, audio or a .sor recording here
+                        </span>
+                        <input
+                          type="file"
+                          multiple
+                          accept="video/*,image/*,audio/*"
+                          className="hidden"
+                          onChange={(e) => handleImportMediaFiles(e.target.files, 'Imported')}
+                        />
+                      </label>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {project.mediaPool.map((item) => (
+                          <div
+                            key={item.id}
+                            onClick={() => {
+                              if (item.windowType) addWindow(item.windowType);
+                            }}
+                            className="p-2 rounded-lg bg-[#17181e] border border-white/[0.07] hover:border-white/25 cursor-pointer flex items-center justify-between gap-2"
+                          >
+                            <span className="text-[11px] text-zinc-200 truncate">{item.name}</span>
+                            <span className="text-[10px] text-zinc-500">0:0{item.duration}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {poolOpen && (
-                <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-2">
-                  <div className="text-[11px] text-zinc-400 flex items-center gap-1.5 px-1">
-                    <FolderOpen className="w-3 h-3" />
-                    <span>Recordings</span>
-                    <span className="text-zinc-500">{project.mediaPool.length}</span>
-                  </div>
-
-                  <div className="flex flex-col gap-2.5">
-                    {project.mediaPool.map((item) => (
-                      <div
-                        key={item.id}
-                        onClick={() => {
-                          if (item.windowType) addWindow(item.windowType);
-                        }}
-                        className="group cursor-pointer"
-                      >
-                        <div className="h-20 rounded-lg border border-white/[0.08] group-hover:border-white/25 mb-1.5 p-1.5 flex flex-col justify-between relative overflow-hidden bg-[#16171d]">
-                          {/* Miniature Scene Preview matching ScreenPlay */}
-                          <div
-                            className={`absolute inset-0 ${
-                              item.windowType === 'textbox'
-                                ? 'bg-[#ffef9f]'
-                                : item.windowType === 'messaging'
-                                ? 'bg-white'
-                                : item.windowType === 'figma'
-                                ? 'bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500'
-                                : 'bg-[#12141a]'
-                            } opacity-95`}
-                          />
-                          <div className="relative z-10 flex items-center justify-between">
-                            {item.onTimeline ? (
-                              <span className="w-4 h-4 rounded-full bg-white text-black flex items-center justify-center shadow">
-                                <Check className="w-2.5 h-2.5 stroke-[3]" />
-                              </span>
-                            ) : (
-                              <span />
-                            )}
-                          </div>
-                          <div className="relative z-10 flex items-center justify-between">
-                            <span
-                              className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-bold shadow ${
-                                item.windowType === 'textbox'
-                                  ? 'bg-amber-600 text-white'
-                                  : item.windowType === 'messaging'
-                                  ? 'bg-zinc-900 text-white'
-                                  : 'bg-violet-600 text-white'
-                              }`}
-                            >
-                              {item.windowType === 'code'
-                                ? '<>'
-                                : item.windowType === 'messaging'
-                                ? 'M'
-                                : item.windowType === 'textbox'
-                                ? 'T'
-                                : '✦'}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="text-[11px] font-medium text-zinc-200 truncate px-0.5">{item.name}</div>
-                        <div className="text-[10px] text-zinc-500 px-0.5">
-                          {item.kind} · 0:0{item.duration}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+              {/* Power Bin Card */}
+              <div className="sp-panel flex flex-col overflow-hidden shrink-0">
+                <div className="p-2.5 flex items-center justify-between">
+                  <button
+                    onClick={() => setPowerBinOpen((o) => !o)}
+                    className="flex items-center gap-1.5 text-xs font-medium cursor-pointer"
+                  >
+                    {powerBinOpen ? <ChevronDown className="w-3.5 h-3.5 text-zinc-400" /> : <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />}
+                    <FolderOpen className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Power Bin</span>
+                  </button>
                 </div>
-              )}
-
-              <div className="border-t border-white/[0.06] p-2.5">
-                <button
-                  onClick={() => setPowerBinOpen((o) => !o)}
-                  className="w-full flex items-center gap-1.5 text-xs font-medium cursor-pointer"
-                >
-                  {powerBinOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                  <span>Power Bin</span>
-                </button>
                 {powerBinOpen && (
-                  <label className="mt-2 block p-2 rounded-lg border border-dashed border-white/15 text-[10px] text-zinc-500 text-center cursor-pointer">
-                    Drop reusable icons or cursors
-                    <input
-                      type="file"
-                      multiple
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => handleImportMediaFiles(e.target.files, 'Power Bin')}
-                    />
-                  </label>
+                  <div className="px-2.5 pb-2.5 flex flex-col gap-2">
+                    <label className="py-5 px-3 rounded-xl border border-white/[0.06] bg-[#16171c] hover:border-white/15 flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer">
+                      <Upload className="w-4 h-4 text-zinc-400" />
+                      <span className="text-[11px] text-zinc-400">Drop files to import</span>
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleImportMediaFiles(e.target.files, 'Power Bin')}
+                      />
+                    </label>
+                    <p className="text-[11px] text-zinc-500 px-0.5 leading-snug">
+                      Empty. Add icons or cursor images to reuse them in any project.
+                    </p>
+                  </div>
                 )}
               </div>
             </aside>

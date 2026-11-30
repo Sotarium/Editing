@@ -11,6 +11,16 @@ import {
   AlertTriangle,
   Diamond,
   ArrowLeftRight,
+  Monitor,
+  Aperture,
+  CircleDot,
+  Focus,
+  GripVertical,
+  Folder,
+  PanelBottom,
+  Vibrate,
+  Zap,
+  Image,
 } from 'lucide-react';
 import {
   APPROACH_PRESETS,
@@ -50,20 +60,21 @@ const SectionCard: React.FC<{
 }> = ({ title, defaultOpen = true, icon, children }) => {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="sp-card overflow-hidden">
+    <div className="sp-card overflow-hidden shrink-0">
       <button
         onClick={() => setOpen((o) => !o)}
         className="w-full px-3 py-2.5 flex items-center justify-between text-[12px] font-medium text-zinc-200 hover:bg-white/[0.02] cursor-pointer"
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
+          {open ? (
+            <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
+          ) : (
+            <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+          )}
           {icon}
           <span>{title}</span>
         </div>
-        {open ? (
-          <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
-        ) : (
-          <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
-        )}
+        <GripVertical className="w-3.5 h-3.5 text-zinc-600" />
       </button>
       {open && <div className="px-3 pb-3 pt-0.5 flex flex-col gap-2 text-[11px]">{children}</div>}
     </div>
@@ -649,7 +660,7 @@ export const RightInspector: React.FC<RightInspectorProps> = memo(
 
           {mode === 'canvas' && (
             <>
-              <SectionCard title="Canvas">
+              <SectionCard title="Canvas" icon={<Monitor className="w-3.5 h-3.5 text-zinc-300" />}>
                 <select
                   value={canvas.presetLabel}
                   onChange={(e) => {
@@ -667,28 +678,34 @@ export const RightInspector: React.FC<RightInspectorProps> = memo(
                   ))}
                 </select>
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="sp-inset px-2 py-1 flex items-center justify-between">
+                  <label className="sp-inset px-2.5 py-1.5 flex items-center justify-between">
                     <span className="text-zinc-500">Width</span>
-                    <input
-                      type="number"
-                      value={canvas.width}
-                      onChange={(e) => onUpdateCanvas({ width: Number(e.target.value) })}
-                      className="w-14 bg-transparent text-right font-mono text-zinc-200 focus:outline-none"
-                    />
+                    <div className="flex items-center gap-1 font-mono text-zinc-200">
+                      <input
+                        type="number"
+                        value={canvas.width}
+                        onChange={(e) => onUpdateCanvas({ width: Number(e.target.value) })}
+                        className="w-11 bg-transparent text-right focus:outline-none"
+                      />
+                      <span className="text-zinc-500">px</span>
+                    </div>
                   </label>
-                  <label className="sp-inset px-2 py-1 flex items-center justify-between">
+                  <label className="sp-inset px-2.5 py-1.5 flex items-center justify-between">
                     <span className="text-zinc-500">Height</span>
-                    <input
-                      type="number"
-                      value={canvas.height}
-                      onChange={(e) => onUpdateCanvas({ height: Number(e.target.value) })}
-                      className="w-14 bg-transparent text-right font-mono text-zinc-200 focus:outline-none"
-                    />
+                    <div className="flex items-center gap-1 font-mono text-zinc-200">
+                      <input
+                        type="number"
+                        value={canvas.height}
+                        onChange={(e) => onUpdateCanvas({ height: Number(e.target.value) })}
+                        className="w-11 bg-transparent text-right focus:outline-none"
+                      />
+                      <span className="text-zinc-500">px</span>
+                    </div>
                   </label>
                 </div>
               </SectionCard>
 
-              <SectionCard title="Camera position">
+              <SectionCard title="Camera position" icon={<Focus className="w-3.5 h-3.5 text-amber-400" />}>
                 <BarSlider
                   label="Zoom"
                   value={canvas.zoom}
@@ -698,33 +715,39 @@ export const RightInspector: React.FC<RightInspectorProps> = memo(
                   unit="×"
                   onChange={(v) => onUpdateCanvas({ zoom: v })}
                 />
-                <BarSlider
-                  label="Centre X"
-                  value={canvas.centerX}
-                  min={0}
-                  max={100}
-                  step={0.5}
-                  unit="%"
-                  onChange={(v) => onUpdateCanvas({ centerX: v })}
-                />
-                <BarSlider
-                  label="Centre Y"
-                  value={canvas.centerY}
-                  min={0}
-                  max={100}
-                  step={0.5}
-                  unit="%"
-                  onChange={(v) => onUpdateCanvas({ centerY: v })}
-                />
+                <div className="grid grid-cols-2 gap-2">
+                  <BarSlider
+                    label="Centre X"
+                    value={canvas.centerX}
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    unit="%"
+                    onChange={(v) => onUpdateCanvas({ centerX: v })}
+                  />
+                  <BarSlider
+                    label="Centre Y"
+                    value={canvas.centerY}
+                    min={0}
+                    max={100}
+                    step={0.5}
+                    unit="%"
+                    onChange={(v) => onUpdateCanvas({ centerY: v })}
+                  />
+                </div>
                 <button
                   onClick={() => onUpdateCanvas({ zoom: 1, centerX: 50, centerY: 50 })}
-                  className="py-1.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.11] text-zinc-200 flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.06] text-zinc-200 flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Camera className="w-3 h-3" /> Reset framing
+                  <Camera className="w-3 h-3" /> Use framing
                 </button>
               </SectionCard>
 
-              <SectionCard title="Depth of field" defaultOpen={false}>
+              <SectionCard
+                title="Depth of field"
+                defaultOpen={false}
+                icon={<Aperture className="w-3.5 h-3.5 text-orange-400" />}
+              >
                 <BarSlider
                   label="Per layer"
                   value={canvas.dof.perLayer}
@@ -752,7 +775,11 @@ export const RightInspector: React.FC<RightInspectorProps> = memo(
                 />
               </SectionCard>
 
-              <SectionCard title="Camera shake" defaultOpen={false}>
+              <SectionCard
+                title="Camera shake"
+                defaultOpen={false}
+                icon={<Vibrate className="w-3.5 h-3.5 text-amber-300" />}
+              >
                 <BarSlider
                   label="Sway strength"
                   value={canvas.shake.swayStrength}
@@ -782,7 +809,11 @@ export const RightInspector: React.FC<RightInspectorProps> = memo(
                 />
               </SectionCard>
 
-              <SectionCard title="Lens" defaultOpen={false}>
+              <SectionCard
+                title="Lens"
+                defaultOpen={false}
+                icon={<CircleDot className="w-3.5 h-3.5 text-orange-400" />}
+              >
                 <BarSlider
                   label="Vignette"
                   value={canvas.lens.vignette}
@@ -809,7 +840,53 @@ export const RightInspector: React.FC<RightInspectorProps> = memo(
                 />
               </SectionCard>
 
-              <SectionCard title="Shadows" defaultOpen={false}>
+              <SectionCard
+                title="Motion blur"
+                defaultOpen={false}
+                icon={<Zap className="w-3.5 h-3.5 text-yellow-300" />}
+              >
+                <div className="grid grid-cols-3 gap-1 sp-inset p-1">
+                  {(['crisp', '180deg', '360deg'] as const).map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => onUpdateCanvas({ motionBlur: { ...canvas.motionBlur, shutter: s } })}
+                      className={`py-1 rounded text-[10px] cursor-pointer ${
+                        canvas.motionBlur.shutter === s ? 'bg-white/[0.12] text-white' : 'text-zinc-400'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+                <BarSlider
+                  label="Max smear"
+                  value={canvas.motionBlur.maxSmear}
+                  min={0}
+                  max={400}
+                  unit=" px"
+                  onChange={(v) => onUpdateCanvas({ motionBlur: { ...canvas.motionBlur, maxSmear: v } })}
+                />
+              </SectionCard>
+
+              <SectionCard
+                title="Shadows"
+                defaultOpen={true}
+                icon={<CircleDot className="w-3.5 h-3.5 text-zinc-300" />}
+              >
+                <div className="grid grid-cols-3 gap-1 sp-inset p-1">
+                  {(['Windows', 'Desktop icons', 'Taskbar'] as const).map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => onUpdateCanvas({ shadows: { ...canvas.shadows, target: t } })}
+                      className={`py-1 rounded text-[10px] truncate px-1 cursor-pointer ${
+                        canvas.shadows.target === t ? 'bg-white/[0.12] text-white' : 'text-zinc-400'
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                <div className="text-[10px] text-zinc-400 pt-0.5">Drop shadow</div>
                 <div className="grid grid-cols-3 gap-1 sp-inset p-1">
                   {(['Default', 'Custom', 'None'] as const).map((m) => (
                     <button
@@ -853,8 +930,12 @@ export const RightInspector: React.FC<RightInspectorProps> = memo(
                 )}
               </SectionCard>
 
-              <SectionCard title="Taskbar" defaultOpen={false}>
-                <label className="flex items-center justify-between text-zinc-300">
+              <SectionCard
+                title="Taskbar"
+                defaultOpen={true}
+                icon={<PanelBottom className="w-3.5 h-3.5 text-zinc-300" />}
+              >
+                <label className="flex items-center justify-between sp-inset px-2.5 py-2 text-zinc-300">
                   <span>Show taskbar</span>
                   <input
                     type="checkbox"
@@ -890,7 +971,39 @@ export const RightInspector: React.FC<RightInspectorProps> = memo(
                 )}
               </SectionCard>
 
-              <SectionCard title="Wallpaper · Current">
+              <SectionCard
+                title="Desktop icons"
+                defaultOpen={true}
+                icon={<Folder className="w-3.5 h-3.5 text-zinc-300" />}
+              >
+                <BarSlider
+                  label="Icon scale"
+                  value={canvas.desktopIcons.scale}
+                  min={0.5}
+                  max={2}
+                  step={0.05}
+                  unit="×"
+                  onChange={(v) =>
+                    onUpdateCanvas({ desktopIcons: { ...canvas.desktopIcons, scale: v } })
+                  }
+                />
+                <BarSlider
+                  label="Edge margin"
+                  value={canvas.desktopIcons.edgeMargin}
+                  min={0}
+                  max={64}
+                  unit=" px"
+                  onChange={(v) =>
+                    onUpdateCanvas({ desktopIcons: { ...canvas.desktopIcons, edgeMargin: v } })
+                  }
+                />
+              </SectionCard>
+
+              <SectionCard
+                title="Wallpaper · Current"
+                defaultOpen={false}
+                icon={<Image className="w-3.5 h-3.5 text-zinc-300" />}
+              >
                 <div className="grid grid-cols-6 gap-1.5">
                   {WALLPAPER_SWATCHES.map((swatch) => (
                     <button

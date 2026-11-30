@@ -204,7 +204,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = memo(
 
               <button
                 onClick={onRecordVoiceover}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 border cursor-pointer ${
+                className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 border whitespace-nowrap shrink-0 cursor-pointer ${
                   isRecordingVoice
                     ? 'bg-rose-600 text-white border-rose-400 animate-pulse'
                     : 'bg-[#2a171b] text-rose-200 border-rose-500/30 hover:bg-rose-500/25'
@@ -214,10 +214,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = memo(
                 {isRecordingVoice ? 'Stop VO' : 'Voice over'}
               </button>
 
-              <div className="relative">
+              <div className="relative shrink-0">
                 <button
                   onClick={() => setShowSpeakMenu((v) => !v)}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 bg-[#221a2d] text-violet-200 border border-violet-500/30 hover:bg-violet-500/25 cursor-pointer"
+                  className="px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 bg-[#221a2d] text-violet-200 border border-violet-500/30 hover:bg-violet-500/25 whitespace-nowrap cursor-pointer"
                 >
                   <Speech className="w-3 h-3" />
                   Speak
@@ -272,7 +272,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = memo(
 
               <button
                 onClick={onGenerateSubtitles}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 bg-[#1b1b21] text-zinc-200 border border-white/[0.08] hover:bg-white/10 cursor-pointer"
+                className="px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 bg-[#1b1b21] text-zinc-200 border border-white/[0.08] hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Captions className="w-3 h-3" />
                 Subtitles
@@ -280,10 +280,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = memo(
 
               <button
                 onClick={onOpenAutoAi}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 bg-[#152820] text-emerald-200 border border-emerald-500/30 hover:bg-emerald-500/20 cursor-pointer"
+                className="px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1.5 bg-[#152820] text-emerald-200 border border-emerald-500/30 hover:bg-emerald-500/20 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Sparkles className="w-3 h-3" />
-                Auto Edit AI
+                Auto AI
               </button>
             </div>
 
@@ -354,88 +354,71 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = memo(
                   ))}
                 </div>
 
-                {/* Cursor & Linked Window Action Lane (ScreenPlay signature sky-blue pill + mint blocks) */}
+                {/* Cursor & Linked Window Action Lane */}
                 <div className="flex-1 border-b border-white/[0.04] relative flex flex-col justify-center gap-1">
-                  <div className="relative h-7 flex items-center">
-                    {/* Mint green start block */}
-                    <div
-                      style={{ left: `${leadOffset * pxPerSec}px` }}
-                      className="absolute w-7 h-7 rounded-lg bg-[#38d98b] text-black flex items-center justify-center shadow"
-                    >
-                      <AppWindow className="w-3.5 h-3.5" />
+                  {cursorActions.length > 0 && (
+                    <div className="relative h-7 flex items-center">
+                      {windows.length > 0 && (
+                        <div
+                          style={{ left: `${leadOffset * pxPerSec}px` }}
+                          className="absolute w-7 h-7 rounded-lg bg-[#38d98b] text-black flex items-center justify-center shadow"
+                        >
+                          <AppWindow className="w-3.5 h-3.5" />
+                        </div>
+                      )}
+
+                      {cursorActions.map((ca) => (
+                        <button
+                          key={ca.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectCursor(ca.id);
+                          }}
+                          style={{
+                            left: `${(ca.start + leadOffset) * pxPerSec}px`,
+                            width: `${Math.max(100, ca.length * pxPerSec)}px`,
+                          }}
+                          className={`absolute h-7 rounded-full px-2.5 flex items-center gap-1.5 cursor-pointer transition ${
+                            selectedCursorId === ca.id
+                              ? 'bg-[#55a8c9] ring-2 ring-white'
+                              : 'bg-[#4896b5] hover:bg-[#55a8c9]'
+                          }`}
+                        >
+                          <MousePointer2 className="w-3 h-3 text-black" />
+                          <span className="text-[10px] font-semibold text-black">{ca.type}</span>
+                        </button>
+                      ))}
                     </div>
+                  )}
 
-                    {cursorActions.map((ca) => (
-                      <button
-                        key={ca.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectCursor(ca.id);
-                        }}
-                        style={{
-                          left: `${(ca.start + leadOffset + 0.55) * pxPerSec}px`,
-                          width: `${Math.max(130, ca.length * pxPerSec)}px`,
-                        }}
-                        className={`absolute h-7 rounded-full px-2 flex items-center gap-1 cursor-pointer transition ${
-                          selectedCursorId === ca.id
-                            ? 'bg-[#55a8c9] ring-2 ring-white'
-                            : 'bg-[#4896b5] hover:bg-[#55a8c9]'
-                        }`}
-                      >
-                        <span className="w-4 h-4 rounded-full bg-white/90 text-black text-[9px] font-bold flex items-center justify-center">
-                          I
-                        </span>
-                        <span className="w-4 h-4 rounded-full bg-violet-500 text-white text-[9px] font-bold flex items-center justify-center">
-                          @
-                        </span>
-                        <span className="w-4 h-4 rounded-full bg-emerald-400 text-black text-[9px] font-bold flex items-center justify-center">
-                          M
-                        </span>
-                        <span className="w-4 h-4 rounded-full bg-amber-300 text-black text-[9px] font-bold flex items-center justify-center">
-                          N
-                        </span>
-                        <span className="w-4 h-4 rounded-full bg-sky-300 text-black text-[9px] font-bold flex items-center justify-center">
-                          F
-                        </span>
-                        <span className="ml-auto text-[10px] font-semibold text-black/80 pr-1">
-                          {ca.type}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Linked mint green window blocks underneath */}
-                  <div className="relative h-6 flex items-center">
-                    {windows.map((w, idx) => (
-                      <button
-                        key={w.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectWindow(w.id);
-                        }}
-                        style={{
-                          left: `${(leadOffset + 0.65 + idx * 0.65) * pxPerSec}px`,
-                        }}
-                        className={`absolute w-7 h-6 rounded-md bg-[#38d98b] text-black flex items-center justify-center cursor-pointer ${
-                          selectedWindowId === w.id ? 'ring-2 ring-white' : ''
-                        }`}
-                        title={w.title}
-                      >
-                        <AppWindow className="w-3.5 h-3.5" />
-                      </button>
-                    ))}
-                  </div>
+                  {windows.length > 0 && (
+                    <div className="relative h-6 flex items-center">
+                      {windows.map((w) => (
+                        <button
+                          key={w.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectWindow(w.id);
+                          }}
+                          style={{
+                            left: `${(w.startTime + leadOffset) * pxPerSec}px`,
+                            width: `${Math.max(54, (w.endTime - w.startTime) * 10)}px`,
+                          }}
+                          className={`absolute h-6 rounded-md bg-[#38d98b] text-black px-2 flex items-center gap-1 text-[10px] font-semibold cursor-pointer ${
+                            selectedWindowId === w.id ? 'ring-2 ring-white' : ''
+                          }`}
+                          title={w.title}
+                        >
+                          <AppWindow className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{w.title}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Window/Video Track 1 */}
-                <div className="h-8 border-b border-white/[0.04] relative flex items-center">
-                  <div
-                    style={{ left: `${leadOffset * pxPerSec}px`, width: `${duration * pxPerSec}px` }}
-                    className="h-5 rounded bg-white/[0.05] timeline-hatch border border-white/[0.08] flex items-center px-1.5 text-[10px] text-zinc-400"
-                  >
-                    Scene 1
-                  </div>
-                </div>
+                <div className="h-8 border-b border-white/[0.04] relative flex items-center" />
 
                 {/* Audio Track 1 */}
                 <div className="h-8 relative flex items-center">
