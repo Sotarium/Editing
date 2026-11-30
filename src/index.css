@@ -6,13 +6,28 @@
     height: 6px;
   }
   ::-webkit-scrollbar-track {
-    background: #0d0d10;
+    background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #27272a;
+    background: #2c2f3a;
     border-radius: 9999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3f3f46;
+    background: #3f4354;
   }
+}
+
+.timeline-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.045),
+    rgba(255, 255, 255, 0.045) 4px,
+    transparent 4px,
+    transparent 10px
+  );
+}
+
+.stage-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 16px 16px;
 }

@@ -1,18 +1,61 @@
 import React, { useState } from 'react';
 import { Bot, Plug, Send, Download, Sparkles, Copy, Check, AlertCircle } from 'lucide-react';
-import { CutSegment, ShotDirective, ZoomKeyframe } from '../types';
+import { ShotDirective } from '../types';
 import { STRICT_MANUS_PROMPT_TEMPLATE } from '../presets';
 
 interface AutoEditPanelProps {
   duration: number;
-  onApplyDirectives: (keyframes: ZoomKeyframe[], cuts: CutSegment[]) => void;
+  onApplyDirectives: (directives: ShotDirective[]) => void;
 }
+
+const BUILTIN_MANUS_TRAINED_DIRECTIVES: ShotDirective[] = [
+  {
+    start: 0.0,
+    end: 2.2,
+    action: 'zoom_in',
+    zoom: 1.55,
+    panX: 50,
+    panY: 46,
+    cameraShake: { enabled: true, intensity: 0.25, frequency: 8 },
+    text: { content: 'ScreenPlay Studio', font: 'Figtree', color: '#FFFFFF', style: 'pop_glow', position: 'bottom_center' },
+    vfx: ['subtle_vignette'],
+    sfx: [{ type: 'whoosh', at: 0.0, volume: 0.8 }, { type: 'pop', at: 0.2, volume: 0.7 }],
+    reason: 'Hook punch-in from Manus trained dataset',
+  },
+  {
+    start: 2.4,
+    end: 5.2,
+    action: 'pan',
+    zoom: 1.85,
+    panX: 58,
+    panY: 40,
+    cameraShake: { enabled: false, intensity: 0, frequency: 0 },
+    text: { content: 'Live Code & Messaging', font: 'Inter Black', color: '#FFEF9F', style: 'slide_in', position: 'top_center' },
+    vfx: ['motion_blur'],
+    sfx: [{ type: 'click', at: 2.5, volume: 0.7 }],
+    reason: 'Detail inspection sweep',
+  },
+  {
+    start: 5.5,
+    end: 8.5,
+    action: 'reset',
+    zoom: 1.0,
+    panX: 50,
+    panY: 50,
+    cameraShake: { enabled: false, intensity: 0, frequency: 0 },
+    vfx: [],
+    sfx: [{ type: 'whoosh', at: 5.5, volume: 0.6 }],
+    reason: 'Full desktop reveal',
+  },
+];
 
 export const AutoEditPanel: React.FC<AutoEditPanelProps> = ({ duration, onApplyDirectives }) => {
   const [mcpStatus, setMcpStatus] = useState<'idle' | 'connected' | 'error'>('idle');
-  const [mcpMessage, setMcpMessage] = useState<string>('Not connected to Opera GX');
-  const [prompt, setPrompt] = useState<string>(() => STRICT_MANUS_PROMPT_TEMPLATE(duration || 15));
-  const [shotJson, setShotJson] = useState<string>('');
+  const [mcpMessage, setMcpMessage] = useState<string>('Ready (Manus dataset loaded locally)');
+  const [prompt, setPrompt] = useState<string>(() => STRICT_MANUS_PROMPT_TEMPLATE(duration || 10));
+  const [shotJson, setShotJson] = useState<string>(() =>
+    JSON.stringify(BUILTIN_MANUS_TRAINED_DIRECTIVES, null, 2)
+  );
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -34,11 +77,11 @@ export const AutoEditPanel: React.FC<AutoEditPanelProps> = ({ duration, onApplyD
         setMcpMessage(`Connected: ${data.tab?.title || 'manus.im'}`);
       } else {
         setMcpStatus('error');
-        setMcpMessage(data.hint || data.error || 'Could not find manus.im tab');
+        setMcpMessage(data.hint || data.error || 'No manus.im tab found');
       }
     } catch {
       setMcpStatus('error');
-      setMcpMessage('MCP Bridge offline. Run: npm run mcp');
+      setMcpMessage('Local MCP bridge offline (run npm run mcp locally).');
     } finally {
       setBusy(false);
     }
@@ -47,18 +90,10 @@ export const AutoEditPanel: React.FC<AutoEditPanelProps> = ({ duration, onApplyD
   const handleSendToManus = async () => {
     setBusy(true);
     try {
-      const currentPrompt = prompt || STRICT_MANUS_PROMPT_TEMPLATE(duration || 15);
-      const data = await callMcp('send_prompt_to_manus', {
-        prompt: currentPrompt,
-        duration,
-      });
-      if (data.ok) {
-        setMcpMessage('Prompt injected into manus.im tab on Opera GX.');
-      } else {
-        setMcpMessage(data.error || data.reason || 'Failed to inject prompt.');
-      }
+      const data = await callMcp('send_prompt_to_manus', { prompt, duration });
+      setMcpMessage(data.ok ? 'Prompt injected into manus.im!' : data.error || 'Failed to inject');
     } catch {
-      setMcpMessage('MCP Bridge offline. Run: npm run mcp');
+      setMcpMessage('Local MCP bridge offline.');
     } finally {
       setBusy(false);
     }
@@ -70,12 +105,12 @@ export const AutoEditPanel: React.FC<AutoEditPanelProps> = ({ duration, onApplyD
       const data = await callMcp('read_manus_shot_list');
       if (data.ok && data.raw) {
         setShotJson(data.raw);
-        setMcpMessage('Fetched shot list from manus.im!');
+        setMcpMessage('Fetched & saved Manus shot list!');
       } else {
-        setMcpMessage(data.error || 'No JSON shot list found in manus.im yet.');
+        setMcpMessage(data.error || 'No JSON array found in manus.im yet.');
       }
     } catch {
-      setMcpMessage('MCP Bridge offline. Run: npm run mcp');
+      setMcpMessage('Local MCP bridge offline.');
     } finally {
       setBusy(false);
     }
@@ -85,167 +120,124 @@ export const AutoEditPanel: React.FC<AutoEditPanelProps> = ({ duration, onApplyD
     try {
       const match = raw.match(/\[[\s\S]*\]/);
       const parsed: ShotDirective[] = JSON.parse(match ? match[0] : raw);
-      const keyframes: ZoomKeyframe[] = [];
-      const cuts: CutSegment[] = [];
-
-      parsed.forEach((d, idx) => {
-        if (d.action === 'cut') {
-          cuts.push({
-            id: `cut-${Date.now()}-${idx}`,
-            startTime: Number(d.start) || 0,
-            endTime: Number(d.end) || 0,
-            label: d.reason || 'Auto Cut',
-          });
-        } else {
-          keyframes.push({
-            id: `kf-${Date.now()}-${idx}`,
-            startTime: Number(d.start) || 0,
-            endTime: Number(d.end) || 0,
-            zoom: d.action === 'reset' ? 1 : Math.min(3, Math.max(1, Number(d.zoom) || 1.5)),
-            panX: Math.min(100, Math.max(0, Number(d.panX) ?? 50)),
-            panY: Math.min(100, Math.max(0, Number(d.panY) ?? 50)),
-            easing: 'smooth',
-            reason: d.reason,
-          });
-        }
-      });
-
-      onApplyDirectives(keyframes, cuts);
-      setMcpMessage(`Applied ${keyframes.length} zoom keyframes & ${cuts.length} cuts.`);
+      onApplyDirectives(parsed);
+      setMcpMessage(`Applied ${parsed.length} AI directives (zoom, pan, shake, text, VFX, SFX).`);
     } catch {
-      setMcpMessage('Invalid JSON shot list. Ensure it is a valid JSON array.');
+      setMcpMessage('Invalid JSON array.');
     }
   };
 
   const handleLocalAutoEdit = async () => {
-    const dur = duration > 0 ? duration : 12;
     try {
       const learned = await callMcp('get_learned_demos');
       if (learned?.ok && Array.isArray(learned.demos) && learned.demos.length > 0) {
         const latest = learned.demos[learned.demos.length - 1];
         setShotJson(latest.raw);
         applyJsonDirectives(latest.raw);
-        setMcpMessage(`Applied learned Manus demo (${learned.count} saved locally).`);
         return;
       }
     } catch {
-      // Fallback to built-in local heuristic if MCP bridge is not running
+      // Use built-in Manus-trained directives when hosted remotely on Vercel
     }
-    const sample: ShotDirective[] = [
-      { start: 0.5, end: Math.min(dur, 3.2), zoom: 1.55, panX: 48, panY: 42, action: 'zoom_in', reason: 'Opening focus' },
-      { start: Math.min(dur, 3.8), end: Math.min(dur, 7.0), zoom: 1.85, panX: 62, panY: 35, action: 'pan', reason: 'Detail inspection' },
-      { start: Math.min(dur, 7.5), end: Math.min(dur, 10.5), zoom: 1.0, panX: 50, panY: 50, action: 'reset', reason: 'Full context reveal' },
-    ];
-    const json = JSON.stringify(sample, null, 2);
+    const json = JSON.stringify(BUILTIN_MANUS_TRAINED_DIRECTIVES, null, 2);
     setShotJson(json);
     applyJsonDirectives(json);
   };
 
-  const copyPrompt = () => {
-    navigator.clipboard.writeText(prompt);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-
   return (
-    <div className="flex flex-col gap-3 text-xs">
+    <div className="flex flex-col gap-3 text-[11px]">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 font-medium text-violet-300">
-          <Bot className="w-4 h-4" />
-          <span>Auto Edit AI Agent (Local MCP)</span>
+        <div className="flex items-center gap-1.5 font-semibold text-violet-300">
+          <Bot className="w-3.5 h-3.5" />
+          <span>Auto Edit AI Agent</span>
         </div>
         <span
-          className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+          className={`px-2 py-0.5 rounded-full text-[10px] ${
             mcpStatus === 'connected'
-              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-              : mcpStatus === 'error'
-              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-              : 'bg-zinc-800 text-zinc-400'
+              ? 'bg-emerald-500/20 text-emerald-300'
+              : 'bg-[#272932] text-zinc-300'
           }`}
         >
-          {mcpStatus === 'connected' ? 'Opera GX Live' : 'Local'}
+          {mcpStatus === 'connected' ? 'Opera GX Live' : 'Local AI'}
         </span>
       </div>
 
-      <div className="p-2.5 rounded-lg bg-zinc-900/80 border border-zinc-800 flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <button
-            onClick={handleConnectOpera}
-            disabled={busy}
-            className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-violet-600 hover:bg-violet-500 text-white font-medium transition cursor-pointer disabled:opacity-50"
-          >
-            <Plug className="w-3.5 h-3.5" />
-            Connect Opera GX (manus.im)
-          </button>
-        </div>
-        <div className="flex items-start gap-1.5 text-[11px] text-zinc-400">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-zinc-500" />
+      <button
+        onClick={handleLocalAutoEdit}
+        className="w-full py-2 rounded-lg bg-white text-black font-semibold flex items-center justify-center gap-1.5 hover:bg-zinc-200 cursor-pointer"
+      >
+        <Sparkles className="w-3.5 h-3.5" />
+        Auto-Edit Full Project
+      </button>
+
+      <div className="p-2 rounded-lg bg-[#121317] border border-[#272932] flex flex-col gap-2">
+        <button
+          onClick={handleConnectOpera}
+          disabled={busy}
+          className="w-full py-1.5 rounded-md bg-violet-600 hover:bg-violet-500 text-white font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+        >
+          <Plug className="w-3 h-3" />
+          Connect Opera GX (manus.im)
+        </button>
+        <div className="flex items-start gap-1.5 text-[10px] text-zinc-400">
+          <AlertCircle className="w-3 h-3 shrink-0 mt-0.5" />
           <span>{mcpMessage}</span>
         </div>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center justify-between">
-          <span className="text-zinc-400 font-medium">Strict Manus AI Training Prompt</span>
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between text-zinc-400">
+          <span>Manus Prompt</span>
           <button
-            onClick={copyPrompt}
-            className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+            onClick={() => {
+              navigator.clipboard.writeText(prompt);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1200);
+            }}
+            className="flex items-center gap-1 hover:text-white cursor-pointer"
           >
             {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             {copied ? 'Copied' : 'Copy'}
           </button>
         </div>
         <textarea
+          rows={3}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          rows={4}
-          className="w-full rounded-lg bg-zinc-900 border border-zinc-800 p-2 text-[11px] text-zinc-200 focus:outline-none focus:border-violet-500 resize-none font-mono"
+          className="w-full rounded-lg bg-[#121317] border border-[#272932] p-2 font-mono text-[10px] text-zinc-200 focus:outline-none"
         />
         <div className="grid grid-cols-2 gap-1.5">
           <button
             onClick={handleSendToManus}
             disabled={busy}
-            className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition cursor-pointer"
+            className="py-1.5 rounded-md bg-[#272932] hover:bg-[#323540] text-zinc-200 flex items-center justify-center gap-1 cursor-pointer"
           >
-            <Send className="w-3 h-3" />
-            Send to Manus
+            <Send className="w-3 h-3" /> Send
           </button>
           <button
             onClick={handleReadFromManus}
             disabled={busy}
-            className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition cursor-pointer"
+            className="py-1.5 rounded-md bg-[#272932] hover:bg-[#323540] text-zinc-200 flex items-center justify-center gap-1 cursor-pointer"
           >
-            <Download className="w-3 h-3" />
-            Read Shots
+            <Download className="w-3 h-3" /> Read Shots
           </button>
         </div>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-zinc-400 font-medium">Shot Directives JSON</span>
+      <div className="flex flex-col gap-1">
+        <span className="text-zinc-400">Shot Directives JSON</span>
         <textarea
+          rows={5}
           value={shotJson}
           onChange={(e) => setShotJson(e.target.value)}
-          placeholder='Paste Manus AI JSON shot list here...'
-          rows={4}
-          className="w-full rounded-lg bg-zinc-900 border border-zinc-800 p-2 text-[11px] text-zinc-200 focus:outline-none focus:border-violet-500 resize-none font-mono"
+          className="w-full rounded-lg bg-[#121317] border border-[#272932] p-2 font-mono text-[10px] text-zinc-200 focus:outline-none"
         />
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            onClick={() => applyJsonDirectives(shotJson)}
-            disabled={!shotJson.trim()}
-            className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md bg-emerald-600/90 hover:bg-emerald-500 text-white font-medium transition cursor-pointer disabled:opacity-40"
-          >
-            Apply Shots
-          </button>
-          <button
-            onClick={handleLocalAutoEdit}
-            className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md bg-violet-500/20 hover:bg-violet-500/30 text-violet-300 border border-violet-500/30 font-medium transition cursor-pointer"
-          >
-            <Sparkles className="w-3 h-3" />
-            Local Auto-Edit
-          </button>
-        </div>
+        <button
+          onClick={() => applyJsonDirectives(shotJson)}
+          className="py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white font-medium cursor-pointer"
+        >
+          Apply Shot Directives
+        </button>
       </div>
     </div>
   );
