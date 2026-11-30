@@ -230,13 +230,10 @@ export const DEFAULT_CANVAS: CanvasConfig = {
     scale: 1,
     edgeMargin: 24,
     gap: 2,
-    items: [
-      { id: 'di-1', name: 'Projects', color: '#60a5fa' },
-      { id: 'di-2', name: 'Footage', color: '#a78bfa' },
-    ],
+    items: [],
   },
   wallpaper: {
-    color: '#1e2f66',
+    color: '#15171e',
     imageUrl: null,
     videoUrl: null,
   },

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   HelpCircle,
   Undo2,
@@ -35,6 +35,8 @@ import {
   Layers,
   Bell,
   Video,
+  AppWindow,
+  RotateCw,
 } from 'lucide-react';
 import {
   createInitialProject,
@@ -49,7 +51,6 @@ import {
   MotionMode,
   ScreenPlayProject,
   ShotDirective,
-  StageWindow,
   WindowType,
 } from './types';
 import { StageWindowView } from './components/StageWindowView';
@@ -58,7 +59,7 @@ import { TimelinePanel } from './components/TimelinePanel';
 import { ProjectsModal, ProjectSettingsModal, RenderModal, TourModal } from './components/Modals';
 import { playSfx } from './utils/sfx';
 
-const STORAGE_KEY = 'screenplay_local_projects_v1';
+const STORAGE_KEY = 'screenplay_local_projects_v2';
 
 export function App() {
   const [projects, setProjects] = useState<ScreenPlayProject[]>(() => {
@@ -127,21 +128,24 @@ export function App() {
 
   const theme = EDITOR_THEMES[editorTheme];
 
-  const updateProject = (updater: (prev: ScreenPlayProject) => ScreenPlayProject, recordUndo = true) => {
-    setSavedState('Unsaved');
-    setProjects((prevList) =>
-      prevList.map((p) => {
-        if (p.id !== project.id) return p;
-        if (recordUndo) {
-          setHistory((h) => [...h.slice(-25), p]);
-          setRedoStack([]);
-        }
-        return { ...updater(p), updatedAt: new Date().toISOString() };
-      })
-    );
-  };
+  const updateProject = useCallback(
+    (updater: (prev: ScreenPlayProject) => ScreenPlayProject, recordUndo = true) => {
+      setSavedState('Unsaved');
+      setProjects((prevList) =>
+        prevList.map((p) => {
+          if (p.id !== activeId) return p;
+          if (recordUndo) {
+            setHistory((h) => [...h.slice(-20), p]);
+            setRedoStack([]);
+          }
+          return { ...updater(p), updatedAt: new Date().toISOString() };
+        })
+      );
+    },
+    [activeId]
+  );
 
-  // Auto-save to localStorage
+  // Debounced auto-save (1500ms) so UI interactions never stutter
   useEffect(() => {
     const t = setTimeout(() => {
       try {
@@ -150,29 +154,37 @@ export function App() {
       } catch {
         // ignore quota errors
       }
-    }, 350);
+    }, 1500);
     return () => clearTimeout(t);
   }, [projects]);
 
-  // Playback loop
+  // Smooth playback loop throttled to ~24-30fps state updates (zero lag)
   useEffect(() => {
     if (!isPlaying) return;
-    let last = performance.now();
+    let lastTick = performance.now();
+    let lastEmit = lastTick;
+    let accTime = currentTime;
     let raf = 0;
+
     const tick = (now: number) => {
-      const dt = (now - last) / 1000;
-      last = now;
-      setCurrentTime((t) => {
-        const next = t + dt;
-        if (next >= project.duration) {
-          if (loop) return 0;
+      const dt = (now - lastTick) / 1000;
+      lastTick = now;
+      accTime += dt;
+      if (accTime >= project.duration) {
+        if (loop) accTime = 0;
+        else {
+          setCurrentTime(project.duration);
           setIsPlaying(false);
-          return project.duration;
+          return;
         }
-        return next;
-      });
+      }
+      if (now - lastEmit >= 40) {
+        lastEmit = now;
+        setCurrentTime(accTime);
+      }
       raf = requestAnimationFrame(tick);
     };
+
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [isPlaying, loop, project.duration]);
@@ -194,7 +206,7 @@ export function App() {
   };
 
   const addWindow = (type: WindowType) => {
-    const win = createWindowPreset(type, project.windows.length + 1, Number(currentTime.toFixed(2)));
+    const win = createWindowPreset(type, project.windows.length + 1, 0);
     updateProject((p) => ({
       ...p,
       windows: [...p.windows, win],
@@ -273,26 +285,15 @@ export function App() {
             mediaPool: [...p.mediaPool, poolItem],
             audioClips: [
               ...p.audioClips,
-              {
-                id: `aud-${Date.now()}`,
-                title: file.name,
-                kind: 'music',
-                start: currentTime,
-                duration: 5,
-                url,
-              },
+              { id: `aud-${Date.now()}`, title: file.name, kind: 'music', start: currentTime, duration: 5, url },
             ],
           };
         }
 
-        const win = createWindowPreset('media', p.windows.length + 1, currentTime);
+        const win = createWindowPreset('media', p.windows.length + 1, 0);
         win.title = file.name;
         win.media = { url, kind: isVideo ? 'video' : 'image', name: file.name };
-        return {
-          ...p,
-          mediaPool: [...p.mediaPool, poolItem],
-          windows: [...p.windows, win],
-        };
+        return { ...p, mediaPool: [...p.mediaPool, poolItem], windows: [...p.windows, win] };
       });
     });
   };
@@ -344,7 +345,7 @@ export function App() {
     }
   };
 
-  const handleRecordVoiceover = async () => {
+  const handleRecordVoiceover = useCallback(async () => {
     if (isRecordingVoice) {
       voiceRecorderRef.current?.stop();
       setIsRecordingVoice(false);
@@ -365,14 +366,7 @@ export function App() {
           ...p,
           audioClips: [
             ...p.audioClips,
-            {
-              id: `vo-${Date.now()}`,
-              title: 'Voice over',
-              kind: 'voiceover',
-              start: currentTime,
-              duration: 3.5,
-              url,
-            },
+            { id: `vo-${Date.now()}`, title: 'Voice over', kind: 'voiceover', start: currentTime, duration: 3.5, url },
           ],
         }));
       };
@@ -382,33 +376,36 @@ export function App() {
     } catch {
       setIsRecordingVoice(false);
     }
-  };
+  }, [isRecordingVoice, currentTime, updateProject]);
 
-  const handleGenerateSpeak = (text: string, voice: string, pace: number) => {
-    if ('speechSynthesis' in window) {
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = pace;
-      window.speechSynthesis.speak(utter);
-    }
-    updateProject((p) => ({
-      ...p,
-      audioClips: [
-        ...p.audioClips,
-        {
-          id: `tts-${Date.now()}`,
-          title: `Speak · ${voice}`,
-          kind: 'tts',
-          start: currentTime,
-          duration: Math.max(1.5, text.split(' ').length * 0.45),
-          voiceName: voice,
-          pace,
-          text,
-        },
-      ],
-    }));
-  };
+  const handleGenerateSpeak = useCallback(
+    (text: string, voice: string, pace: number) => {
+      if ('speechSynthesis' in window) {
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.rate = pace;
+        window.speechSynthesis.speak(utter);
+      }
+      updateProject((p) => ({
+        ...p,
+        audioClips: [
+          ...p.audioClips,
+          {
+            id: `tts-${Date.now()}`,
+            title: `Speak · ${voice}`,
+            kind: 'tts',
+            start: currentTime,
+            duration: Math.max(1.5, text.split(' ').length * 0.45),
+            voiceName: voice,
+            pace,
+            text,
+          },
+        ],
+      }));
+    },
+    [currentTime, updateProject]
+  );
 
-  const handleGenerateSubtitles = () => {
+  const handleGenerateSubtitles = useCallback(() => {
     const subs =
       project.audioClips.length > 0
         ? project.audioClips.map((a, i) => ({
@@ -422,63 +419,66 @@ export function App() {
             { id: 'sub-2', start: 3.2, end: 6.5, text: 'Auto-zoom, smooth cursor paths & Manus AI pacing' },
           ];
     updateProject((p) => ({ ...p, subtitles: subs }));
-  };
+  }, [project.audioClips, updateProject]);
 
-  const handleApplyAutoEdit = (directives: ShotDirective[]) => {
-    const kfs = directives
-      .filter((d) => d.action !== 'cut')
-      .map((d, idx) => ({
-        id: `ai-kf-${Date.now()}-${idx}`,
-        start: Number(d.start) || 0,
-        end: Number(d.end) || 2,
-        zoom: d.action === 'reset' ? 1 : Math.min(2.5, Math.max(1, Number(d.zoom) || 1.5)),
-        centerX: Number(d.panX) ?? 50,
-        centerY: Number(d.panY) ?? 50,
-        reason: d.reason,
+  const handleApplyAutoEdit = useCallback(
+    (directives: ShotDirective[]) => {
+      const kfs = directives
+        .filter((d) => d.action !== 'cut')
+        .map((d, idx) => ({
+          id: `ai-kf-${Date.now()}-${idx}`,
+          start: Number(d.start) || 0,
+          end: Number(d.end) || 2,
+          zoom: d.action === 'reset' ? 1 : Math.min(2.5, Math.max(1, Number(d.zoom) || 1.5)),
+          centerX: Number(d.panX) ?? 50,
+          centerY: Number(d.panY) ?? 50,
+          reason: d.reason,
+        }));
+
+      const textBoxes = directives
+        .filter((d) => d.text && d.text.content)
+        .map((d, idx) => {
+          const w = createWindowPreset('textbox', 20 + idx, d.start);
+          w.title = 'AI Caption';
+          w.endTime = d.end;
+          w.x = 50;
+          w.y = d.text?.position === 'top_center' ? 18 : 80;
+          w.width = 48;
+          w.height = 16;
+          w.textbox = {
+            mode: 'Title screen',
+            noteColor: '#111318',
+            header: false,
+            headerColor: '#111318',
+            textColor: d.text?.color || '#FFFFFF',
+            highlightColor: '#8b5cf6',
+            textSize: 28,
+            font: d.text?.font || 'Figtree',
+            content: d.text!.content,
+          };
+          return w;
+        });
+
+      const hasShake = directives.some((d) => d.cameraShake?.enabled);
+      const hasVignette = directives.some((d) => d.vfx?.includes('subtle_vignette'));
+
+      updateProject((p) => ({
+        ...p,
+        cameraKeyframes: kfs,
+        windows: [...p.windows, ...textBoxes],
+        canvas: {
+          ...p.canvas,
+          shake: hasShake ? { ...p.canvas.shake, shakePx: 2.5, speedHz: 8 } : p.canvas.shake,
+          lens: hasVignette ? { ...p.canvas.lens, vignette: 35 } : p.canvas.lens,
+        },
       }));
 
-    const textBoxes = directives
-      .filter((d) => d.text && d.text.content)
-      .map((d, idx) => {
-        const w = createWindowPreset('textbox', 20 + idx, d.start);
-        w.title = 'AI Caption';
-        w.endTime = d.end;
-        w.x = 50;
-        w.y = d.text?.position === 'top_center' ? 18 : 80;
-        w.width = 48;
-        w.height = 16;
-        w.textbox = {
-          mode: 'Title screen',
-          noteColor: '#111318',
-          header: false,
-          headerColor: '#111318',
-          textColor: d.text?.color || '#FFFFFF',
-          highlightColor: '#8b5cf6',
-          textSize: 28,
-          font: d.text?.font || 'Figtree',
-          content: d.text!.content,
-        };
-        return w;
-      });
-
-    const hasShake = directives.some((d) => d.cameraShake?.enabled);
-    const hasVignette = directives.some((d) => d.vfx?.includes('subtle_vignette'));
-
-    updateProject((p) => ({
-      ...p,
-      cameraKeyframes: kfs,
-      windows: [...p.windows, ...textBoxes],
-      canvas: {
-        ...p.canvas,
-        shake: hasShake ? { ...p.canvas.shake, shakePx: 2.5, speedHz: 8 } : p.canvas.shake,
-        lens: hasVignette ? { ...p.canvas.lens, vignette: 35 } : p.canvas.lens,
-      },
-    }));
-
-    if (!muted) playSfx('whoosh');
-    setActiveOverlayText('Applied Auto Edit AI shot directives!');
-    setTimeout(() => setActiveOverlayText(null), 2500);
-  };
+      if (!muted) playSfx('whoosh');
+      setActiveOverlayText('Applied Auto Edit AI shot directives!');
+      setTimeout(() => setActiveOverlayText(null), 2500);
+    },
+    [muted, updateProject]
+  );
 
   const handleSnapshot = () => {
     const c = document.createElement('canvas');
@@ -539,12 +539,11 @@ export function App() {
       ctx.font = 'bold 28px sans-serif';
       ctx.fillText(project.name, c.width * 0.22, c.height * 0.28);
       setRenderProgress((i / totalSteps) * 100);
-      await new Promise((r) => setTimeout(r, 45));
+      await new Promise((r) => setTimeout(r, 40));
     }
     rec.stop();
   };
 
-  // Compute active camera & cursor state at currentTime
   const activeCamKf = project.cameraKeyframes.find(
     (k) => currentTime >= k.start && currentTime <= k.end
   );
@@ -582,23 +581,35 @@ export function App() {
   const selectedWindow = project.windows.find((w) => w.id === selectedWindowId) || null;
   const selectedCursor = project.cursorActions.find((c) => c.id === selectedCursorId) || null;
 
+  const handleSelectWindow = useCallback((id: string) => {
+    setSelectedWindowId(id);
+    setSelectedCursorId(null);
+    setInspectorMode('window');
+  }, []);
+
+  const handleCommitWindowMove = useCallback(
+    (id: string, x: number, y: number) => {
+      updateProject((p) => ({
+        ...p,
+        windows: p.windows.map((w) => (w.id === id ? { ...w, x, y } : w)),
+      }));
+    },
+    [updateProject]
+  );
+
   return (
     <div
       className="h-screen w-screen flex flex-col overflow-hidden select-none"
       style={{ backgroundColor: theme.bg, color: theme.text }}
     >
-      {/* Top Header Bar */}
-      <header
-        className="h-12 px-3 flex items-center justify-between gap-2 shrink-0 border-b"
-        style={{ backgroundColor: theme.bg, borderColor: theme.border }}
-      >
-        {/* Left Cluster */}
+      {/* Top Bar */}
+      <header className="h-12 px-3 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2">
           <button
             onClick={() => setInspectorMode('canvas')}
             className="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-white/5 cursor-pointer"
           >
-            <div className="w-6 h-6 rounded-md border border-white/25 bg-[#1a1c23] flex items-center justify-center">
+            <div className="w-6 h-6 rounded-md border border-white/25 bg-[#18181d] flex items-center justify-center">
               <Monitor className="w-3.5 h-3.5 text-white" />
             </div>
             <span className="font-semibold text-[13px] tracking-tight">ScreenPlay</span>
@@ -609,8 +620,7 @@ export function App() {
               setTourStep(0);
               setShowTour(true);
             }}
-            className="w-7 h-7 rounded-full border flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
-            style={{ borderColor: theme.border }}
+            className="w-6 h-6 rounded-full border border-white/10 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
             title="Take the tour"
           >
             <HelpCircle className="w-3.5 h-3.5" />
@@ -620,15 +630,14 @@ export function App() {
             type="text"
             value={project.name}
             onChange={(e) => updateProject((p) => ({ ...p, name: e.target.value }), false)}
-            className="w-32 px-2 py-1 rounded-lg text-xs font-medium bg-transparent hover:bg-white/5 focus:bg-white/10 focus:outline-none"
+            className="w-28 px-2 py-1 rounded-lg text-xs font-medium bg-transparent hover:bg-white/5 focus:bg-white/10 focus:outline-none"
           />
 
-          <div className="flex items-center gap-0.5 border-l pl-2" style={{ borderColor: theme.border }}>
+          <div className="flex items-center gap-0.5 border-l border-white/10 pl-2">
             <button
               onClick={handleUndo}
               disabled={history.length === 0}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-white disabled:opacity-30 cursor-pointer"
-              title="Undo"
             >
               <Undo2 className="w-3.5 h-3.5" />
             </button>
@@ -636,7 +645,6 @@ export function App() {
               onClick={handleRedo}
               disabled={redoStack.length === 0}
               className="p-1.5 rounded-lg text-zinc-400 hover:text-white disabled:opacity-30 cursor-pointer"
-              title="Redo"
             >
               <Redo2 className="w-3.5 h-3.5" />
             </button>
@@ -653,15 +661,11 @@ export function App() {
           <button
             onClick={() => setShowSettingsModal(true)}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 cursor-pointer"
-            title="Project settings"
           >
             <Settings className="w-3.5 h-3.5" />
           </button>
 
-          <div
-            className="px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1.5 border"
-            style={{ backgroundColor: theme.surface, borderColor: theme.border }}
-          >
+          <div className="px-2.5 py-1 rounded-full text-[11px] flex items-center gap-1.5 bg-[#15161b] border border-white/[0.07]">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
                 savedState === 'Saved' ? 'bg-emerald-400' : 'bg-amber-400'
@@ -672,19 +676,17 @@ export function App() {
           <span className="text-[11px] text-zinc-500 font-mono">v2.49</span>
         </div>
 
-        {/* Right Cluster */}
         <div className="flex items-center gap-2 relative">
           <div className="relative">
             <button
               onClick={() => setShowSizeMenu((s) => !s)}
-              className="px-3 py-1.5 rounded-lg border text-xs flex items-center gap-2 cursor-pointer"
-              style={{ backgroundColor: theme.surface, borderColor: theme.border }}
+              className="px-3 py-1.5 rounded-lg bg-[#15161b] border border-white/[0.08] text-xs flex items-center gap-2 cursor-pointer"
             >
               <span>{project.canvas.presetLabel}</span>
               <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
             </button>
             {showSizeMenu && (
-              <div className="absolute right-0 top-10 z-50 w-52 rounded-xl bg-[#191b20] border border-[#2d303a] shadow-2xl p-1.5 flex flex-col gap-0.5 text-xs">
+              <div className="absolute right-0 top-10 z-50 w-52 sp-card shadow-2xl p-1.5 flex flex-col gap-0.5 text-xs">
                 {DESKTOP_SIZE_PRESETS.map((preset) => (
                   <button
                     key={preset.label}
@@ -713,14 +715,13 @@ export function App() {
           <div className="relative">
             <button
               onClick={() => setShowThemeMenu((s) => !s)}
-              className="p-2 rounded-lg border text-zinc-300 hover:text-white cursor-pointer"
-              style={{ backgroundColor: theme.surface, borderColor: theme.border }}
+              className="p-2 rounded-lg bg-[#15161b] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer"
               title="Editor theme"
             >
               <Palette className="w-3.5 h-3.5" />
             </button>
             {showThemeMenu && (
-              <div className="absolute right-0 top-10 z-50 w-56 rounded-xl bg-[#191b20] border border-[#2d303a] shadow-2xl p-3 flex flex-col gap-2.5 text-xs">
+              <div className="absolute right-0 top-10 z-50 w-56 sp-card shadow-2xl p-3 flex flex-col gap-2.5 text-xs">
                 <div className="font-semibold text-zinc-300">Editor theme</div>
                 <div className="grid grid-cols-2 gap-1">
                   {(Object.keys(EDITOR_THEMES) as EditorThemeId[]).map((th) => (
@@ -728,7 +729,7 @@ export function App() {
                       key={th}
                       onClick={() => setEditorTheme(th)}
                       className={`py-1 px-2 rounded-md text-left cursor-pointer ${
-                        editorTheme === th ? 'bg-white text-black font-semibold' : 'bg-[#121317] text-zinc-300'
+                        editorTheme === th ? 'bg-white text-black font-semibold' : 'sp-inset text-zinc-300'
                       }`}
                     >
                       {th}
@@ -742,7 +743,7 @@ export function App() {
                       key={m}
                       onClick={() => setMotionMode(m)}
                       className={`py-1 rounded-md cursor-pointer ${
-                        motionMode === m ? 'bg-white text-black font-semibold' : 'bg-[#121317] text-zinc-300'
+                        motionMode === m ? 'bg-white text-black font-semibold' : 'sp-inset text-zinc-300'
                       }`}
                     >
                       {m}
@@ -755,8 +756,7 @@ export function App() {
 
           <button
             onClick={handleSnapshot}
-            className="p-2 rounded-lg border text-zinc-300 hover:text-white cursor-pointer"
-            style={{ backgroundColor: theme.surface, borderColor: theme.border }}
+            className="p-2 rounded-lg bg-[#15161b] border border-white/[0.08] text-zinc-300 hover:text-white cursor-pointer"
             title="Snapshot the current frame"
           >
             <Camera className="w-3.5 h-3.5" />
@@ -772,19 +772,14 @@ export function App() {
         </div>
       </header>
 
-      {/* Main Content + Bottom Timeline */}
-      <div className="flex-1 flex min-h-0">
-        {/* Left + Center Column (with Timeline underneath) */}
+      {/* Main Content */}
+      <div className="flex-1 flex min-h-0 px-2 gap-2">
+        {/* Left + Center Column */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          {/* Upper Workspace Row */}
-          <div className="flex-1 flex gap-2 p-2 min-h-0">
-            {/* Left Sidebar: Media library */}
-            <aside
-              className="w-60 shrink-0 rounded-xl border flex flex-col overflow-hidden"
-              style={{ backgroundColor: theme.surface, borderColor: theme.border }}
-            >
-              {/* Media Pool */}
-              <div className="p-2.5 border-b border-[#272932] flex items-center justify-between">
+          <div className="flex-1 flex gap-2 min-h-0 pb-2">
+            {/* Left Sidebar: Media pool */}
+            <aside className="w-60 shrink-0 sp-panel flex flex-col overflow-hidden">
+              <div className="p-2.5 border-b border-white/[0.06] flex items-center justify-between">
                 <button
                   onClick={() => setPoolOpen((o) => !o)}
                   className="flex items-center gap-1.5 text-xs font-medium cursor-pointer"
@@ -794,6 +789,19 @@ export function App() {
                   <span className="text-zinc-500 text-[11px]">{project.mediaPool.length}</span>
                 </button>
                 <div className="flex items-center gap-1 text-zinc-400">
+                  <label className="p-1 rounded hover:text-white cursor-pointer" title="Import files">
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    <input
+                      type="file"
+                      multiple
+                      accept="video/*,image/*,audio/*"
+                      className="hidden"
+                      onChange={(e) => handleImportMediaFiles(e.target.files, 'Imported')}
+                    />
+                  </label>
+                  <button className="p-1 rounded hover:text-white cursor-pointer" title="Paste">
+                    <ClipboardPaste className="w-3.5 h-3.5" />
+                  </button>
                   <button
                     onClick={handleRecordScreen}
                     className={`p-1 rounded hover:text-white cursor-pointer ${
@@ -803,65 +811,70 @@ export function App() {
                   >
                     <Disc className="w-3.5 h-3.5" />
                   </button>
-                  <button className="p-1 rounded hover:text-white cursor-pointer" title="New bin">
-                    <FolderPlus className="w-3.5 h-3.5" />
-                  </button>
-                  <button className="p-1 rounded hover:text-white cursor-pointer" title="Paste">
-                    <ClipboardPaste className="w-3.5 h-3.5" />
-                  </button>
                 </div>
               </div>
 
               {poolOpen && (
                 <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-2">
-                  <button
-                    onClick={handleRecordScreen}
-                    className={`w-full py-1.5 px-2.5 rounded-lg border text-[11px] font-medium flex items-center justify-center gap-1.5 cursor-pointer ${
-                      isRecordingScreen
-                        ? 'bg-rose-600 text-white border-rose-400'
-                        : 'bg-[#191b20] border-[#272932] text-zinc-200 hover:bg-[#23262e]'
-                    }`}
-                  >
-                    <Disc className="w-3.5 h-3.5 text-rose-400" />
-                    {isRecordingScreen ? 'Stop Screen Rec' : 'Record with StageRec'}
-                  </button>
-
-                  <label className="p-2 rounded-lg border border-dashed border-[#2f323d] bg-[#14161b] text-center text-[10px] text-zinc-400 hover:border-zinc-500 cursor-pointer">
-                    Drop videos, images, audio or .sor here
-                    <input
-                      type="file"
-                      multiple
-                      accept="video/*,image/*,audio/*"
-                      className="hidden"
-                      onChange={(e) => handleImportMediaFiles(e.target.files, 'Imported')}
-                    />
-                  </label>
-
-                  <div className="text-[11px] text-zinc-400 flex items-center gap-1 pt-1 px-1">
+                  <div className="text-[11px] text-zinc-400 flex items-center gap-1.5 px-1">
                     <FolderOpen className="w-3 h-3" />
                     <span>Recordings</span>
                     <span className="text-zinc-500">{project.mediaPool.length}</span>
                   </div>
 
-                  <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-2.5">
                     {project.mediaPool.map((item) => (
                       <div
                         key={item.id}
                         onClick={() => {
                           if (item.windowType) addWindow(item.windowType);
                         }}
-                        className="rounded-lg bg-[#191b20] border border-[#272932] hover:border-zinc-500 p-1.5 cursor-pointer transition"
+                        className="group cursor-pointer"
                       >
-                        <div className="h-14 rounded-md bg-[#0f1116] mb-1.5 flex items-center justify-between px-2.5 relative overflow-hidden">
-                          <span className="text-[10px] font-mono text-zinc-400 truncate">{item.name}</span>
-                          {item.onTimeline && (
-                            <span className="w-4 h-4 rounded-full bg-white text-black flex items-center justify-center shrink-0">
-                              <Check className="w-2.5 h-2.5" />
+                        <div className="h-20 rounded-lg border border-white/[0.08] group-hover:border-white/25 mb-1.5 p-1.5 flex flex-col justify-between relative overflow-hidden bg-[#16171d]">
+                          {/* Miniature Scene Preview matching ScreenPlay */}
+                          <div
+                            className={`absolute inset-0 ${
+                              item.windowType === 'textbox'
+                                ? 'bg-[#ffef9f]'
+                                : item.windowType === 'messaging'
+                                ? 'bg-white'
+                                : item.windowType === 'figma'
+                                ? 'bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500'
+                                : 'bg-[#12141a]'
+                            } opacity-95`}
+                          />
+                          <div className="relative z-10 flex items-center justify-between">
+                            {item.onTimeline ? (
+                              <span className="w-4 h-4 rounded-full bg-white text-black flex items-center justify-center shadow">
+                                <Check className="w-2.5 h-2.5 stroke-[3]" />
+                              </span>
+                            ) : (
+                              <span />
+                            )}
+                          </div>
+                          <div className="relative z-10 flex items-center justify-between">
+                            <span
+                              className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] font-bold shadow ${
+                                item.windowType === 'textbox'
+                                  ? 'bg-amber-600 text-white'
+                                  : item.windowType === 'messaging'
+                                  ? 'bg-zinc-900 text-white'
+                                  : 'bg-violet-600 text-white'
+                              }`}
+                            >
+                              {item.windowType === 'code'
+                                ? '<>'
+                                : item.windowType === 'messaging'
+                                ? 'M'
+                                : item.windowType === 'textbox'
+                                ? 'T'
+                                : '✦'}
                             </span>
-                          )}
+                          </div>
                         </div>
-                        <div className="text-[11px] font-medium text-zinc-200 truncate">{item.name}</div>
-                        <div className="text-[10px] text-zinc-500">
+                        <div className="text-[11px] font-medium text-zinc-200 truncate px-0.5">{item.name}</div>
+                        <div className="text-[10px] text-zinc-500 px-0.5">
                           {item.kind} · 0:0{item.duration}
                         </div>
                       </div>
@@ -870,8 +883,7 @@ export function App() {
                 </div>
               )}
 
-              {/* Power Bin */}
-              <div className="border-t border-[#272932] p-2.5">
+              <div className="border-t border-white/[0.06] p-2.5">
                 <button
                   onClick={() => setPowerBinOpen((o) => !o)}
                   className="w-full flex items-center gap-1.5 text-xs font-medium cursor-pointer"
@@ -880,8 +892,8 @@ export function App() {
                   <span>Power Bin</span>
                 </button>
                 {powerBinOpen && (
-                  <label className="mt-2 block p-2 rounded-lg border border-dashed border-[#2f323d] text-[10px] text-zinc-500 text-center cursor-pointer">
-                    Empty. Drop icons or cursor images to reuse.
+                  <label className="mt-2 block p-2 rounded-lg border border-dashed border-white/15 text-[10px] text-zinc-500 text-center cursor-pointer">
+                    Drop reusable icons or cursors
                     <input
                       type="file"
                       multiple
@@ -902,12 +914,11 @@ export function App() {
                 setSelectedCursorId(null);
                 setInspectorMode('canvas');
               }}
-              className="flex-1 rounded-xl border stage-dots relative overflow-hidden flex items-center justify-center"
-              style={{ backgroundColor: theme.stageBg, borderColor: theme.border }}
+              className="flex-1 sp-panel stage-dots relative overflow-hidden flex items-center justify-center"
             >
-              {/* Top-left floating creation buttons (+ Window, + Cursor) */}
+              {/* Top-left Green Square Creation Buttons matching ScreenPlay */}
               <div
-                className="absolute top-3 left-3 z-30 flex flex-col gap-1.5"
+                className="absolute top-2.5 left-2.5 z-30 flex flex-col gap-1.5"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="relative">
@@ -916,13 +927,13 @@ export function App() {
                       setShowAddWindowMenu((v) => !v);
                       setShowAddCursorMenu(false);
                     }}
-                    className="w-9 h-9 rounded-xl bg-[#2dd488] hover:bg-[#3ce699] text-black flex items-center justify-center shadow-lg cursor-pointer"
+                    className="w-8 h-8 rounded-lg bg-[#38d98b] hover:bg-[#4ae89c] text-black flex items-center justify-center shadow-lg cursor-pointer"
                     title="Add window at playhead"
                   >
-                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <AppWindow className="w-4 h-4" />
                   </button>
                   {showAddWindowMenu && (
-                    <div className="absolute left-0 top-11 w-48 rounded-xl bg-[#191b20] border border-[#2d303a] shadow-2xl p-1.5 flex flex-col gap-0.5 text-xs">
+                    <div className="absolute left-0 top-10 w-48 sp-card shadow-2xl p-1.5 flex flex-col gap-0.5 text-xs">
                       <div className="px-2 py-1 text-[10px] font-semibold text-zinc-400 uppercase">
                         Desktop assets
                       </div>
@@ -942,7 +953,7 @@ export function App() {
                           onClick={() => addWindow(type)}
                           className="px-2.5 py-1.5 rounded-lg text-left text-zinc-200 hover:bg-white/10 flex items-center gap-2 cursor-pointer"
                         >
-                          <Icon className="w-3.5 h-3.5 text-[#2dd488]" />
+                          <Icon className="w-3.5 h-3.5 text-[#38d98b]" />
                           {label}
                         </button>
                       ))}
@@ -956,13 +967,13 @@ export function App() {
                       setShowAddCursorMenu((v) => !v);
                       setShowAddWindowMenu(false);
                     }}
-                    className="w-9 h-9 rounded-xl bg-[#2dd488] hover:bg-[#3ce699] text-black flex items-center justify-center shadow-lg cursor-pointer"
+                    className="w-8 h-8 rounded-lg bg-[#38d98b] hover:bg-[#4ae89c] text-black flex items-center justify-center shadow-lg cursor-pointer"
                     title="Add cursor action at playhead"
                   >
-                    <MousePointer2 className="w-4 h-4 stroke-[2.2]" />
+                    <MousePointer2 className="w-4 h-4" />
                   </button>
                   {showAddCursorMenu && (
-                    <div className="absolute left-0 top-11 w-44 rounded-xl bg-[#191b20] border border-[#2d303a] shadow-2xl p-1.5 flex flex-col gap-0.5 text-xs">
+                    <div className="absolute left-0 top-10 w-44 sp-card shadow-2xl p-1.5 flex flex-col gap-0.5 text-xs">
                       <div className="px-2 py-1 text-[10px] font-semibold text-zinc-400 uppercase">
                         Add cursor action
                       </div>
@@ -980,66 +991,60 @@ export function App() {
                 </div>
               </div>
 
-              {/* Top-right floating viewport tools */}
+              {/* Top-right Viewport Tools matching ScreenPlay */}
               <div
-                className="absolute top-3 right-3 z-30 flex flex-col gap-1.5"
+                className="absolute top-2.5 right-2.5 z-30 flex flex-col gap-1.5"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="rounded-xl bg-[#191b20]/95 border border-[#2d303a] p-1 flex flex-col gap-1 shadow-xl">
+                <div className="rounded-xl bg-[#18181d] border border-white/[0.08] p-1 flex flex-col gap-1 shadow-xl">
                   <button
                     onClick={() => setStageTool('select')}
-                    className={`p-2 rounded-lg cursor-pointer ${
+                    className={`p-1.5 rounded-lg cursor-pointer ${
                       stageTool === 'select' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                     }`}
-                    title="Select / move windows"
                   >
                     <MousePointer2 className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => setStageTool('pan')}
-                    className={`p-2 rounded-lg cursor-pointer ${
+                    className={`p-1.5 rounded-lg cursor-pointer ${
                       stageTool === 'pan' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                     }`}
-                    title="Pan view"
                   >
                     <Hand className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => setStageTool('zoom')}
-                    className={`p-2 rounded-lg cursor-pointer ${
+                    className={`p-1.5 rounded-lg cursor-pointer ${
                       stageTool === 'zoom' ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                     }`}
-                    title="Zoom view"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                <div className="rounded-xl bg-[#191b20]/95 border border-[#2d303a] p-1 flex flex-col gap-1 shadow-xl">
+                <div className="rounded-xl bg-[#18181d] border border-white/[0.08] p-1 flex flex-col gap-1 shadow-xl">
                   <button
                     onClick={() => setCameraViewOn((v) => !v)}
-                    className={`p-2 rounded-lg cursor-pointer ${
+                    className={`p-1.5 rounded-lg cursor-pointer ${
                       cameraViewOn ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                     }`}
-                    title="Camera view"
                   >
                     <Camera className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => setCompEffectsOn((v) => !v)}
-                    className={`p-2 rounded-lg cursor-pointer ${
+                    className={`p-1.5 rounded-lg cursor-pointer ${
                       compEffectsOn ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                     }`}
-                    title="Composition effects"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => setCameraBoundsShown((v) => !v)}
-                    className={`p-2 rounded-lg cursor-pointer ${
+                    className={`p-1.5 rounded-lg cursor-pointer ${
                       cameraBoundsShown ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                     }`}
-                    title="Camera bounds"
                   >
                     <SquareDashed className="w-3.5 h-3.5" />
                   </button>
@@ -1048,7 +1053,7 @@ export function App() {
 
               {/* Virtual Desktop Canvas */}
               <div
-                className="relative overflow-hidden shadow-2xl transition-transform duration-300"
+                className="relative overflow-hidden shadow-2xl"
                 style={{
                   aspectRatio: `${project.canvas.width} / ${project.canvas.height}`,
                   height: project.canvas.height >= project.canvas.width ? '78%' : 'auto',
@@ -1058,11 +1063,14 @@ export function App() {
                   backgroundColor: project.canvas.wallpaper.color,
                   backgroundImage: project.canvas.wallpaper.imageUrl
                     ? `url(${project.canvas.wallpaper.imageUrl})`
-                    : undefined,
+                    : 'radial-gradient(circle at 50% 35%, rgba(255,255,255,0.04), transparent 70%)',
                   backgroundSize: 'cover',
-                  transform: `scale(${(stageScalePct / 100) * effectiveZoom})`,
+                  transform: `scale3d(${(stageScalePct / 100) * effectiveZoom}, ${
+                    (stageScalePct / 100) * effectiveZoom
+                  }, 1)`,
                   transformOrigin: `${effectiveX}% ${effectiveY}%`,
-                  outline: cameraBoundsShown ? '1px solid rgba(255,255,255,0.12)' : 'none',
+                  outline: cameraBoundsShown ? '1px solid rgba(255,255,255,0.08)' : 'none',
+                  willChange: 'transform',
                 }}
               >
                 {project.canvas.wallpaper.videoUrl && (
@@ -1075,26 +1083,9 @@ export function App() {
                   />
                 )}
 
-                {/* Desktop Icons */}
-                <div
-                  className="absolute top-4 left-4 flex flex-col gap-3 pointer-events-none"
-                  style={{ transform: `scale(${project.canvas.desktopIcons.scale})`, transformOrigin: 'top left' }}
-                >
-                  {project.canvas.desktopIcons.items.map((di) => (
-                    <div key={di.id} className="flex flex-col items-center gap-0.5">
-                      <div
-                        className="w-7 h-6 rounded-md shadow"
-                        style={{ backgroundColor: di.color }}
-                      />
-                      <span className="text-[8px] text-white/90 drop-shadow">{di.name}</span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Record Player Widget */}
                 {project.settings.recordPlayer && (
-                  <div className="absolute top-3 right-3 z-40 px-2.5 py-1.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 flex items-center gap-2 text-[10px] text-white">
-                    <Disc className={`w-4 h-4 text-violet-400 ${isPlaying ? 'animate-spin' : ''}`} />
+                  <div className="absolute top-3 right-3 z-40 px-2.5 py-1 rounded-full bg-black/50 border border-white/15 flex items-center gap-2 text-[10px] text-white">
+                    <Disc className={`w-3.5 h-3.5 text-violet-400 ${isPlaying ? 'animate-spin' : ''}`} />
                     <span>Now Playing</span>
                   </div>
                 )}
@@ -1106,26 +1097,13 @@ export function App() {
                     win={win}
                     selected={win.id === selectedWindowId}
                     settings={project.settings}
-                    currentTime={currentTime}
                     shadowCss={windowShadowCss}
-                    onSelect={(id) => {
-                      setSelectedWindowId(id);
-                      setSelectedCursorId(null);
-                      setInspectorMode('window');
-                    }}
-                    onMove={(id, x, y) => {
-                      updateProject(
-                        (p) => ({
-                          ...p,
-                          windows: p.windows.map((w) => (w.id === id ? { ...w, x, y } : w)),
-                        }),
-                        false
-                      );
-                    }}
+                    onSelect={handleSelectWindow}
+                    onCommitMove={handleCommitWindowMove}
                   />
                 ))}
 
-                {/* Purple Cursor Path Overlay */}
+                {/* Purple Cursor Path Overlay matching ScreenPlay */}
                 {selectedCursor && (
                   <div
                     onClick={(e) => {
@@ -1137,59 +1115,59 @@ export function App() {
                       top: `${selectedCursor.centerY}%`,
                       width: `${selectedCursor.width}%`,
                       height: `${selectedCursor.height}%`,
-                      transform: `translate(-50%, -50%) rotate(${selectedCursor.rotation}deg)`,
+                      transform: `translate3d(-50%, -50%, 0) rotate(${selectedCursor.rotation}deg)`,
                     }}
-                    className="absolute z-50 rounded-full border-2 border-dashed border-violet-400 bg-violet-500/15 pointer-events-auto flex items-center justify-center"
+                    className="absolute z-50 rounded-full border-[1.5px] border-dashed border-violet-400 bg-violet-500/20 pointer-events-auto flex items-center justify-center"
                   >
-                    <span className="w-2.5 h-2.5 rounded-full bg-violet-400 ring-2 ring-white" />
+                    <div className="absolute -top-5 left-1/2 -translate-x-1/2 flex flex-col items-center">
+                      <span className="w-5 h-5 rounded-full bg-violet-400 text-black flex items-center justify-center shadow">
+                        <RotateCw className="w-3 h-3" />
+                      </span>
+                      <span className="w-[1.5px] h-2 bg-violet-400" />
+                    </div>
+                    <span className="w-2.5 h-2.5 rounded-full bg-violet-400 ring-2 ring-white/80" />
                   </div>
                 )}
 
                 {/* Animated Virtual Cursor */}
                 {project.settings.showMouseCursor && (
                   <div
-                    className="absolute z-50 pointer-events-none transition-all duration-75"
+                    className="absolute z-50 pointer-events-none"
                     style={{
                       left: `${cursorPosX}%`,
                       top: `${cursorPosY}%`,
-                      transform: `translate(-20%, -15%) scale(${project.settings.cursorSize})`,
+                      transform: `translate3d(-20%, -15%, 0) scale(${project.settings.cursorSize})`,
+                      willChange: 'left, top',
                     }}
                   >
-                    <MousePointer2 className="w-5 h-5 text-white fill-black drop-shadow-lg" />
+                    <MousePointer2 className="w-4 h-4 text-white fill-black drop-shadow" />
                   </div>
                 )}
 
-                {/* Glassmorphic Taskbar / Dock */}
+                {/* Subtle Monochrome Frosted Taskbar matching ScreenPlay */}
                 {project.canvas.taskbar.show && (
                   <div
-                    className="absolute left-1/2 -translate-x-1/2 z-40 flex items-center px-2 py-1.5 border border-white/20"
+                    className="absolute left-1/2 -translate-x-1/2 z-40 flex items-center px-2 py-1 border border-white/15"
                     style={{
                       bottom: `${10 + project.canvas.taskbar.lift}px`,
                       borderRadius: `${project.canvas.taskbar.cornerRadius}px`,
-                      backdropFilter: `blur(${project.canvas.taskbar.glassBlur}px)`,
-                      backgroundColor: `rgba(255,255,255,${project.canvas.taskbar.tintStrength / 100})`,
-                      gap: `${project.canvas.taskbar.iconSpacing * 0.4}px`,
+                      backgroundColor: 'rgba(255,255,255,0.08)',
+                      gap: '5px',
                       transform: `translateX(-50%) scale(${project.canvas.taskbar.scale})`,
                     }}
                   >
-                    {['#60a5fa', '#34d399', '#f472b6', '#fbbf24'].map((c, idx) => (
-                      <div
-                        key={idx}
-                        className="w-4 h-4 rounded-md shadow-sm"
-                        style={{ backgroundColor: c }}
-                      />
+                    {[0, 1, 2, 3].map((idx) => (
+                      <div key={idx} className="w-4 h-4 rounded-md bg-white/20" />
                     ))}
                   </div>
                 )}
 
-                {/* Subtitles Overlay */}
                 {activeSub && (
                   <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-50 px-3 py-1 rounded-lg bg-black/75 text-white text-xs font-medium text-center max-w-[80%]">
                     {activeSub.text}
                   </div>
                 )}
 
-                {/* Lens Vignette */}
                 {compEffectsOn && project.canvas.lens.vignette > 0 && (
                   <div
                     className="absolute inset-0 pointer-events-none z-40"
@@ -1201,7 +1179,7 @@ export function App() {
               </div>
 
               {activeOverlayText && (
-                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-full bg-emerald-500 text-black text-xs font-semibold shadow-lg">
+                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-full bg-[#38d98b] text-black text-xs font-semibold shadow-lg">
                   {activeOverlayText}
                 </div>
               )}
@@ -1209,28 +1187,25 @@ export function App() {
               {/* Bottom-left Transport Pill */}
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-3 left-3 z-30 rounded-xl bg-[#191b20]/95 border border-[#2d303a] p-1 flex items-center gap-1 shadow-xl"
+                className="absolute bottom-2.5 left-2.5 z-30 rounded-xl bg-[#18181d] border border-white/[0.08] p-1 flex items-center gap-1 shadow-xl"
               >
                 <button
                   onClick={() => setIsPlaying((p) => !p)}
-                  className="p-2 rounded-lg text-white hover:bg-white/10 cursor-pointer"
-                  title="Play / Pause"
+                  className="p-1.5 rounded-lg text-white hover:bg-white/10 cursor-pointer"
                 >
                   {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                 </button>
                 <button
                   onClick={() => setLoop((l) => !l)}
-                  className={`p-2 rounded-lg cursor-pointer ${
+                  className={`p-1.5 rounded-lg cursor-pointer ${
                     loop ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                   }`}
-                  title="Loop"
                 >
                   <Repeat className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => setMuted((m) => !m)}
-                  className="p-2 rounded-lg text-zinc-300 hover:text-white cursor-pointer"
-                  title="Mute"
+                  className="p-1.5 rounded-lg text-zinc-300 hover:text-white cursor-pointer"
                 >
                   {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
                 </button>
@@ -1239,41 +1214,38 @@ export function App() {
               {/* Bottom-right Zoom & Quality Pill */}
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-3 right-3 z-30 rounded-xl bg-[#191b20]/95 border border-[#2d303a] p-1 flex items-center gap-1 shadow-xl text-[11px]"
+                className="absolute bottom-2.5 right-2.5 z-30 rounded-xl bg-[#18181d] border border-white/[0.08] p-1 flex items-center gap-1 shadow-xl text-[11px]"
               >
                 <button
                   onClick={() => setStageScalePct((s) => Math.max(40, s - 15))}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                  className="p-1 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <Minus className="w-3 h-3" />
                 </button>
                 <span className="px-1 font-mono text-zinc-200">{stageScalePct}%</span>
                 <button
                   onClick={() => setStageScalePct((s) => Math.min(200, s + 15))}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+                  className="p-1 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
                 </button>
                 <button
                   onClick={() => setStageScalePct(100)}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
-                  title="Reset / fit view"
+                  className="p-1 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <Focus className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => setIsolateSelected((v) => !v)}
-                  className={`p-1.5 rounded-lg cursor-pointer ${
+                  className={`p-1 rounded-lg cursor-pointer ${
                     isolateSelected ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
                   }`}
-                  title="Isolate selected window"
                 >
                   <Monitor className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => stageRef.current?.requestFullscreen?.()}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
-                  title="Fullscreen preview"
+                  className="p-1 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
                 </button>
@@ -1281,13 +1253,13 @@ export function App() {
                   onClick={() =>
                     setPreviewQuality((q) => (q === 'Full' ? '1/2' : q === '1/2' ? '1/4' : 'Full'))
                   }
-                  className="px-2 py-1 rounded-lg bg-[#121317] text-zinc-200 font-mono cursor-pointer"
+                  className="px-2 py-0.5 rounded-md bg-[#111115] text-zinc-200 font-mono cursor-pointer"
                 >
                   {previewQuality}
                 </button>
                 <button
                   onClick={() => setEveryFrame((v) => !v)}
-                  className={`px-2.5 py-1 rounded-lg font-medium cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-md font-medium cursor-pointer ${
                     everyFrame ? 'bg-white text-black' : 'text-zinc-400'
                   }`}
                 >
@@ -1297,18 +1269,13 @@ export function App() {
             </main>
           </div>
 
-          {/* Bottom Timeline */}
           <TimelinePanel
             currentTime={currentTime}
             duration={project.duration}
             onSeek={(t) => setCurrentTime(t)}
             windows={project.windows}
             selectedWindowId={selectedWindowId}
-            onSelectWindow={(id) => {
-              setSelectedWindowId(id);
-              setSelectedCursorId(null);
-              setInspectorMode('window');
-            }}
+            onSelectWindow={handleSelectWindow}
             cursorActions={project.cursorActions}
             selectedCursorId={selectedCursorId}
             onSelectCursor={(id) => {
@@ -1335,7 +1302,7 @@ export function App() {
           />
         </div>
 
-        {/* Right Inspector Sidebar */}
+        {/* Right Inspector */}
         <RightInspector
           mode={inspectorMode}
           setMode={setInspectorMode}
@@ -1378,7 +1345,6 @@ export function App() {
         />
       </div>
 
-      {/* Modals */}
       {showTour && (
         <TourModal step={tourStep} setStep={setTourStep} onClose={() => setShowTour(false)} />
       )}
