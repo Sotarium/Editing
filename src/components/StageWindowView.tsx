@@ -339,35 +339,6 @@ export const StageWindowView: React.FC<StageWindowViewProps> = memo(
               {win.textbox.content}
             </div>
           )}
-
-          {win.type === 'media' && (
-            <div className="w-full h-full bg-black flex items-center justify-center">
-              {win.media?.url ? (
-                win.media.kind === 'video' ? (
-                  <video
-                    src={win.media.url}
-                    muted
-                    loop
-                    autoPlay
-                    playsInline
-                    className="w-full h-full object-cover"
-                    style={{ transform: `scale(${win.mediaScale})` }}
-                  />
-                ) : (
-                  <img
-                    src={win.media.url}
-                    alt={win.media.name}
-                    className="w-full h-full object-cover"
-                    style={{ transform: `scale(${win.mediaScale})` }}
-                  />
-                )
-              ) : (
-                <div className="text-[11px] text-zinc-400 p-4 text-center">
-                  Drop video or click Record Screen
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </div>
     );
