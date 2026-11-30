@@ -294,7 +294,15 @@ export function App() {
         const win = createWindowPreset('media', p.windows.length + 1, 0);
         win.title = file.name;
         win.media = { url, kind: isVideo ? 'video' : 'image', name: file.name };
-        return { ...p, mediaPool: [...p.mediaPool, poolItem], windows: [...p.windows, win] };
+        const auto16x9 = p.windows.length === 0 && isVideo;
+        return {
+          ...p,
+          canvas: auto16x9
+            ? { ...p.canvas, presetLabel: '16:9 — 1920×1080', width: 1920, height: 1080 }
+            : p.canvas,
+          mediaPool: [...p.mediaPool, poolItem],
+          windows: [...p.windows, win],
+        };
       });
     });
   };
@@ -1036,10 +1044,10 @@ export function App() {
                 className="relative overflow-hidden shadow-2xl"
                 style={{
                   aspectRatio: `${project.canvas.width} / ${project.canvas.height}`,
-                  height: project.canvas.height >= project.canvas.width ? '78%' : 'auto',
-                  width: project.canvas.width > project.canvas.height ? '82%' : 'auto',
-                  maxHeight: '80%',
-                  maxWidth: '86%',
+                  height: project.canvas.height >= project.canvas.width ? '88%' : 'auto',
+                  width: project.canvas.width > project.canvas.height ? '90%' : 'auto',
+                  maxHeight: '90%',
+                  maxWidth: '94%',
                   backgroundColor: project.canvas.wallpaper.color,
                   backgroundImage: project.canvas.wallpaper.imageUrl
                     ? `url(${project.canvas.wallpaper.imageUrl})`

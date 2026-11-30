@@ -266,6 +266,7 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
 
 export function createWindowPreset(type: StageWindow['type'], zIndex = 2, startTime = 0): StageWindow {
   const id = `win-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const isMedia = type === 'media';
   const base: StageWindow = {
     id,
     type,
@@ -282,23 +283,23 @@ export function createWindowPreset(type: StageWindow['type'], zIndex = 2, startT
         ? 'Lottie'
         : type === 'notifications'
         ? 'Notifications'
-        : 'Media window',
+        : 'Media',
     x: 50,
-    y: 48,
-    width: type === 'notifications' ? 42 : type === 'messaging' ? 38 : 62,
-    height: type === 'notifications' ? 18 : type === 'messaging' ? 54 : 46,
+    y: isMedia ? 50 : 48,
+    width: isMedia ? 100 : type === 'notifications' ? 42 : type === 'messaging' ? 38 : 62,
+    height: isMedia ? 100 : type === 'notifications' ? 18 : type === 'messaging' ? 54 : 46,
     zIndex,
     startTime,
     endTime: 10,
-    fullscreen: false,
-    showTitle: true,
+    fullscreen: isMedia,
+    showTitle: !isMedia,
     alwaysOnTop: false,
-    showInTaskbar: true,
-    style: 'Plain',
+    showInTaskbar: !isMedia,
+    style: isMedia ? 'Bare' : 'Plain',
     theme: 'Dark',
-    cornerRadius: 14,
-    contentRoundness: 8,
-    dropShadow: 'Desktop',
+    cornerRadius: isMedia ? 0 : 14,
+    contentRoundness: isMedia ? 0 : 8,
+    dropShadow: isMedia ? 'None' : 'Desktop',
     mediaScale: 1,
   };
 

@@ -109,8 +109,8 @@ export const StageWindowView: React.FC<StageWindowViewProps> = memo(
           transform: 'translate3d(-50%, -50%, 0)',
           zIndex: win.alwaysOnTop ? 90 : win.zIndex,
           borderRadius: `${radius}px`,
-          boxShadow: shadowCss,
-          borderWidth: isRetro ? '2px' : '1px',
+          boxShadow: win.fullscreen ? 'none' : shadowCss,
+          borderWidth: win.fullscreen ? '0px' : isRetro ? '2px' : '1px',
           borderStyle: 'solid',
           borderColor: isRetro
             ? '#e5e7eb'
@@ -313,20 +313,20 @@ export const StageWindowView: React.FC<StageWindowViewProps> = memo(
                     loop
                     autoPlay
                     playsInline
-                    className="w-full h-full object-contain"
+                    className="w-full h-full object-cover"
                     style={{ transform: `scale(${win.mediaScale})` }}
                   />
                 ) : (
                   <img
                     src={win.media.url}
                     alt={win.media.name}
-                    className="w-full h-full object-contain"
+                    className="w-full h-full object-cover"
                     style={{ transform: `scale(${win.mediaScale})` }}
                   />
                 )
               ) : (
-                <div className="text-[10px] text-zinc-500 p-3 text-center">
-                  Drop media or Record Screen
+                <div className="text-[11px] text-zinc-400 p-4 text-center">
+                  Drop video or click Record Screen
                 </div>
               )}
             </div>
